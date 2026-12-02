@@ -347,3 +347,18 @@ button,a,.mat-card{-webkit-tap-highlight-color:transparent;touch-action:manipula
 .tab-faixas td.num .in-faixa{margin:0 0 0 auto}
 .tab-faixas td:first-child .in-faixa{text-align:left;width:88px}
 .simulador{background:var(--fundo);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:10px}
+
+/* ---------- selecionar e excluir vários ---------- */
+.cab-botoes{display:flex;gap:8px;flex-wrap:wrap}
+.btn.perigo-texto{background:none;border:0;color:var(--verm);font-weight:600;min-height:44px;width:100%;margin-top:4px}
+.sel-topo{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:14px;color:var(--sec);font-weight:600}
+.sel-lista{display:flex;flex-direction:column;gap:8px;padding-bottom:84px}
+.sel-item{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:#fff;border:1.5px solid var(--prata);border-radius:14px;padding:12px 14px;min-height:60px;font:inherit;color:inherit;cursor:pointer}
+.sel-item.on{border-color:var(--verm);background:var(--verm-cl)}
+.sel-check{flex:none;width:26px;height:26px;border-radius:50%;border:2px solid var(--prata);display:grid;place-items:center;font-weight:800;color:#fff;font-size:15px}
+.sel-item.on .sel-check{background:var(--verm);border-color:var(--verm)}
+.sel-txt{display:flex;flex-direction:column;min-width:0}.sel-txt b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sel-txt small{color:var(--sec);font-size:13px}
+.sel-barra{position:fixed;left:0;right:0;bottom:calc(72px + env(safe-area-inset-bottom));padding:10px 16px;background:linear-gradient(transparent,var(--fundo) 30%);z-index:30}
+.sel-barra .btn{max-width:560px;margin:0 auto;display:flex;background:var(--verm);color:#fff;border-color:var(--verm)}
+.sel-barra .btn[disabled]{opacity:.45}
+@media (min-width:900px){.sel-barra{bottom:0;left:240px}}

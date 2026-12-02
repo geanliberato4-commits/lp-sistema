@@ -225,7 +225,7 @@ function etapaBaixaNome(){return statusInfo(db.cfg.statusBaixa)[1];}
 /* =====================================================================
    Rotas
    ===================================================================== */
-var estado={filtroStatus:'abertos',busca:'',mesCaixa:null,tipoNovo:'entrada',erroLogin:'',filtroOrc:'abertos',buscaProd:'',caixaAba:'lanc'};
+var estado={sel:null,filtroStatus:'abertos',busca:'',mesCaixa:null,tipoNovo:'entrada',erroLogin:'',filtroOrc:'abertos',buscaProd:'',caixaAba:'lanc'};
 function rota(){var h=(location.hash||'').replace('#','');return h||'painel';}
 function ir(r){if(location.hash==='#'+r){desenhar();}else{location.hash=r;}}
 window.addEventListener('hashchange',function(){desenhar();window.scrollTo(0,0);});
@@ -235,6 +235,7 @@ function desenhar(){
   if(!sb){raiz.innerHTML=telaSemConfig();return;}
   if(!usuario){raiz.innerHTML=estado.configurado===false?telaPrimeiroAcesso():telaLogin();return;}
   var r=rota(),titulo='Painel',corpo='',sec='painel',m;
+  if(estado.sel&&r!==(estado.sel.tela==='materiais'?'estoque':'orcamentos'))estado.sel=null;
   if(r==='pedidos'){titulo='Pedidos';corpo=telaPedidos();sec='pedidos';}
   else if(r==='novo-pedido'){titulo='Novo pedido';corpo=telaFormPedido(null);sec='pedidos';}
   else if((m=r.match(/^editar-pedido-(\d+)$/))){var pe=acharPedido(m[1]);titulo='Editar pedido';corpo=pe?telaFormPedido(pe):'<div class="card">Pedido não encontrado.</div>';sec='pedidos';}
@@ -737,15 +738,53 @@ async function salvarProdutoForm(f){
    Orçamentos
    ===================================================================== */
 function totalOrc(o){var s=0;o.itens.forEach(function(i){s+=i.qtd*i.preco;});return r2(s-o.desconto+o.frete);}
+/* ---------- excluir vários (estoque e orçamentos) ---------- */
+function selAtiva(t){return estado.sel&&estado.sel.tela===t;}
+function botoesSel(t,normal,qtd){
+  if(selAtiva(t))return '<button type="button" class="btn contorno" data-acao="sel-sair">Cancelar</button>';
+  return '<div class="cab-botoes">'+(qtd?'<button type="button" class="btn contorno" data-acao="sel-entrar" data-t="'+t+'">Selecionar</button>':'')+normal+'</div>';
+}
+function listaSel(t,itens){
+  var ids=estado.sel.ids,n=Object.keys(ids).length,todos=itens.length&&itens.every(function(i){return ids[i.id];});
+  return '<div class="sel-topo"><span>'+(n?n+' selecionado'+(n>1?'s':''):'Toque nos itens que quer excluir')+'</span><button type="button" class="btn contorno peq" data-acao="sel-todos" data-ids="'+esc(itens.map(function(i){return i.id;}).join(','))+'" data-marcar="'+(todos?'':'1')+'">'+(todos?'Desmarcar todos':'Marcar todos')+'</button></div>'+
+    '<div class="sel-lista">'+itens.map(function(i){var on=!!ids[i.id];return '<button type="button" class="sel-item'+(on?' on':'')+'" data-acao="sel-toggle" data-id="'+i.id+'" aria-pressed="'+on+'"><span class="sel-check" aria-hidden="true">'+(on?'✓':'')+'</span><span class="sel-txt"><b>'+esc(i.tit)+'</b><small>'+esc(i.sub)+'</small></span></button>';}).join('')+'</div>'+
+    '<div class="sel-barra"><button type="button" class="btn perigo cheio" data-acao="sel-excluir"'+(n?'':' disabled')+'>Excluir'+(n?' '+n+' '+(t==='materiais'?(n>1?'materiais':'material'):(n>1?'orçamentos':'orçamento')):'')+'</button></div>';
+}
+function confirmarExclusao(t,ids){
+  if(!ids.length)return;
+  if(t==='materiais'){
+    var bloq=[],fichas={},ok=[];
+    ids.forEach(function(id){var m=acharMaterial(id);if(!m)return;
+      var cps=db.compras.filter(function(c){return c.itens.some(function(i){return i.materialId===id;});});
+      if(cps.length){bloq.push(esc(m.nome)+' (compra '+cps.map(function(c){return numPedido(c.num);}).join(', ')+')');return;}
+      ok.push(m);db.produtos.forEach(function(p){if((p.insumos||[]).some(function(i){return i.materialId===id;}))fichas[p.nome]=1;});});
+    var fl=Object.keys(fichas),comQtd=ok.filter(function(m){return num(m.qtd)>0;});
+    modal('<h2>'+(ok.length?'Excluir '+(ok.length===1?esc(ok[0].nome):ok.length+' materiais')+'?':'Não dá para excluir')+'</h2>'+
+      (ok.length>1?'<p style="margin:0">'+ok.map(function(m){return esc(m.nome);}).join(', ')+'</p>':'')+
+      (ok.length?'<p style="margin:0;color:var(--sec)">O material e o histórico de entradas e saídas dele são apagados. Isso não pode ser desfeito. Pedidos já feitos não mudam.</p>':'')+
+      (comQtd.length?'<div class="aviso-demo" style="background:var(--ouro-cl);color:var(--ouro-esc)">Ainda tem quantidade em estoque: '+comQtd.map(function(m){return esc(m.nome)+' ('+qtdTxt(m.qtd)+' '+esc(m.unidade)+')';}).join(', ')+'.</div>':'')+
+      (fl.length?'<div class="aviso-demo" style="background:var(--ouro-cl);color:var(--ouro-esc)">Também sai da ficha técnica de: '+fl.map(esc).join(', ')+'.</div>':'')+
+      (bloq.length?'<div class="aviso-demo">Ficam no estoque porque aparecem em compras registradas: '+bloq.join('; ')+'. Para tirar, exclua a compra antes.</div>':'')+
+      '<div class="acoes">'+(ok.length?'<button type="button" class="btn perigo" data-acao="excluir-sel-ok" data-t="materiais" data-ids="'+ok.map(function(m){return m.id;}).join(',')+'">Excluir</button>':'')+'<button type="button" class="btn contorno" data-acao="fechar">'+(ok.length?'Cancelar':'Entendi')+'</button></div>');
+  }else{
+    var os=ids.map(function(id){return db.orcamentos.filter(function(o){return o.id===id;})[0];}).filter(Boolean),conv=os.filter(function(o){return o.pedidoId;});
+    modal('<h2>Excluir '+(os.length===1?'o orçamento '+numPedido(os[0].num):os.length+' orçamentos')+'?</h2>'+
+      (os.length>1?'<p style="margin:0">'+os.map(function(o){return numPedido(o.num)+' · '+esc(o.cliente);}).join('<br>')+'</p>':'')+
+      '<p style="margin:0;color:var(--sec)">Eles somem da lista e isso não pode ser desfeito. Se só não foi aceito, você pode marcar como “Recusado” em vez de excluir.</p>'+
+      (conv.length?'<div class="aviso-demo">'+(conv.length===1?'O orçamento '+numPedido(conv[0].num)+' virou pedido':conv.length+' deles viraram pedido')+': o pedido continua normalmente, só perde o vínculo com o orçamento.</div>':'')+
+      '<div class="acoes"><button type="button" class="btn perigo" data-acao="excluir-sel-ok" data-t="orcamentos" data-ids="'+os.map(function(o){return o.id;}).join(',')+'">Excluir</button><button type="button" class="btn contorno" data-acao="fechar">Cancelar</button></div>');
+  }
+}
 function telaOrcamentos(){
   var fs=estado.filtroOrc;
   var f=[['abertos','Em aberto'],['elaboracao','Em elaboração'],['enviado','Enviados'],['aprovado','Aprovados'],['recusado','Recusados'],['vencido','Vencidos'],['todos','Todos']];
   var lst=db.orcamentos.filter(function(o){var s=statusOrc(o);if(fs==='todos')return true;if(fs==='abertos')return s==='elaboracao'||s==='enviado';return s===fs;});
-  return '<div class="cab"><div><h1>Orçamentos</h1><p>Propostas para clientes. Não mexem no estoque.</p></div><a class="btn ouro" href="#novo-orcamento">+ Novo orçamento</a></div>'+
+  return '<div class="cab"><div><h1>Orçamentos</h1><p>Propostas para clientes. Não mexem no estoque.</p></div>'+botoesSel('orcamentos','<a class="btn ouro" href="#novo-orcamento">+ Novo orçamento</a>',db.orcamentos.length)+'</div>'+
   '<div class="filtros" role="group" aria-label="Filtrar orçamentos">'+f.map(function(x){return '<button type="button" data-acao="filtro-orc" data-s="'+x[0]+'" class="'+(fs===x[0]?'ativo':'')+'">'+esc(x[1])+'</button>';}).join('')+'</div>'+
+  (selAtiva('orcamentos')&&lst.length?listaSel('orcamentos',lst.map(function(o){return {id:o.id,tit:numPedido(o.num)+' · '+o.cliente,sub:dataCurta(o.data)+' · '+brl(totalOrc(o))+(o.pedidoId?' · virou pedido':'')};})):
   '<section class="card"><div class="lista">'+(lst.length?lst.map(function(o){
     return '<a class="item" href="#orcamento-'+o.num+'"><div class="info"><b>'+numPedido(o.num)+' · '+esc(o.cliente)+'</b><span>'+dataCurta(o.data)+(o.validade?' · válido até '+dataCurta(o.validade):'')+' · '+esc(o.itens.map(function(i){return qtdTxt(i.qtd)+'× '+i.descricao;}).join(', '))+'</span></div><div class="dir">'+chipOrc(o)+'<b style="font-size:13.5px">'+brl(totalOrc(o))+'</b></div></a>';
-  }).join(''):'<div class="vazio">Nenhum orçamento aqui.</div>')+'</div></section>';
+  }).join(''):'<div class="vazio">Nenhum orçamento aqui.</div>')+'</div></section>');
 }
 function linhaItemOrc(i){
   i=i||{produtoId:'',descricao:'',variacao:'',qtd:1,custo:0,acrescimo:100,preco:'',insumos:[]};
@@ -848,7 +887,7 @@ function telaOrcamento(o){
   '</div><div class="estreita" style="display:flex;flex-direction:column;gap:14px">'+
   '<section class="card escuro"><h2>Só para vocês</h2><div class="valores"><div><span>Custo interno</span><span>'+brl(custoT)+'</span></div>'+(o.canal==='Shopee'?'<div><span>Taxas Shopee</span><span>− '+brl(tx.total)+'</span></div>':'')+'<div class="total" style="border-color:var(--linha-esc)"><span>Lucro estimado</span><span class="'+(lucro>=0?'pos':'neg')+'">'+brl(lucro)+(total>0?' ('+pct(lucro/total*100)+')':'')+'</span></div></div></section>'+
   '<section class="card"><h2>Situação</h2><div class="campo"><label for="orc-st">Mudar situação</label><select id="orc-st" data-acao="orc-status" data-num="'+o.num+'"'+(o.pedidoId?' disabled':'')+'>'+opcoes(STATUS_ORC.filter(function(s){return s[0]!=='vencido';}).map(function(s){return [s[0],s[1]];}),o.status)+'</select></div>'+
-    '<div class="acoes" style="flex-direction:column"><a class="btn contorno cheio" href="#editar-orcamento-'+o.num+'">Editar orçamento</a><a class="btn contorno cheio" href="#duplicar-orcamento-'+o.num+'">Duplicar</a>'+(o.pedidoId?'':'<button type="button" class="btn perigo cheio" data-acao="orc-excluir" data-num="'+o.num+'">Excluir orçamento</button>')+'</div>'+
+    '<div class="acoes" style="flex-direction:column"><a class="btn contorno cheio" href="#editar-orcamento-'+o.num+'">Editar orçamento</a><a class="btn contorno cheio" href="#duplicar-orcamento-'+o.num+'">Duplicar</a>'+'<button type="button" class="btn perigo cheio" data-acao="orc-excluir" data-num="'+o.num+'">Excluir orçamento</button>'+'</div>'+
     '<p class="dica" style="margin:0">Criado por '+esc(o.criadoPor||'—')+'.</p></section>'+
   '</div></div>';
 }
@@ -989,7 +1028,7 @@ function telaEstoque(){
     return !b||(m.nome+' '+m.categoria+' '+m.fornecedor+' '+m.descricao).toLowerCase().indexOf(b)>=0;
   }).sort(function(x,y){var o={zerado:0,baixo:1,ok:2},a=o[nivelMat(x).st],c=o[nivelMat(y).st];return a!==c?a-c:x.nome.localeCompare(y.nome);});
   var filtros=[['todos','Todos ('+db.materiais.length+')'],['baixo','Para comprar ('+baixos.length+')']].concat(Object.keys(cats).sort().map(function(c){return [c,c];}));
-  return '<div class="cab"><div><h1>Estoque</h1><p>Toque num material para ver tudo sobre ele.</p></div><button type="button" class="btn ouro" data-acao="novo-mat">+ Material</button></div>'+
+  return '<div class="cab"><div><h1>Estoque</h1><p>Toque num material para ver tudo sobre ele.</p></div>'+botoesSel('materiais','<button type="button" class="btn ouro" data-acao="novo-mat">+ Material</button>',db.materiais.length)+'</div>'+
   '<div class="est-resumo">'+
     '<div class="est-tile"><span class="est-ic" style="background:#0F766E">'+icone('estoque')+'</span><b>'+db.materiais.length+'</b><small>materiais</small></div>'+
     '<div class="est-tile"><span class="est-ic" style="background:#0891B2">'+icone('caixa')+'</span><b>'+brl(valor)+'</b><small>valor em estoque</small></div>'+
@@ -999,7 +1038,7 @@ function telaEstoque(){
   (baixos.length?'<section class="compra-banner"><div><b>'+baixos.length+' material'+(baixos.length>1?'is':'')+' no mínimo ou abaixo</b><span>'+esc(baixos.slice(0,3).map(function(m){return m.nome;}).join(', '))+(baixos.length>3?' e mais '+(baixos.length-3):'')+'</span></div><a class="btn peq" href="#nova-compra-sugerida">Montar compra</a></section>':'')+
   '<div class="est-busca"><label class="sr" for="busca-est">Buscar material</label><input id="busca-est" class="busca" type="search" placeholder="Buscar material, categoria ou fornecedor" value="'+esc(estado.buscaEst||'')+'"></div>'+
   '<div class="filtros" role="group" aria-label="Filtrar materiais">'+filtros.map(function(x){return '<button type="button" data-acao="filtro-est" data-f="'+esc(x[0])+'" class="'+(f===x[0]?'ativo':'')+'">'+esc(x[1])+'</button>';}).join('')+'</div>'+
-  (db.materiais.length?(lst.length?'<div class="mat-grade">'+lst.map(cartaoMaterial).join('')+'</div>':'<div class="card"><div class="vazio">Nenhum material encontrado.</div></div>'):
+  (db.materiais.length?(lst.length?(selAtiva('materiais')?listaSel('materiais',lst.map(function(m){return {id:m.id,tit:m.nome,sub:qtdTxt(m.qtd)+' '+m.unidade+(m.categoria?' · '+m.categoria:'')};})):'<div class="mat-grade">'+lst.map(cartaoMaterial).join('')+'</div>'):'<div class="card"><div class="vazio">Nenhum material encontrado.</div></div>'):
     '<div class="card est-vazio"><span class="est-ic grande" style="background:#0F766E">'+icone('estoque')+'</span><h2>Nenhum material ainda</h2><p>Cadastre papéis, adesivos, canecas e tudo o que vocês usam. O sistema avisa quando estiver acabando.</p><button type="button" class="btn" data-acao="novo-mat">Cadastrar o primeiro material</button></div>');
 }
 function cartaoMaterial(m){
@@ -1031,7 +1070,8 @@ function fichaMaterial(m){
       (n.st!=='ok'?'<div class="total"><span>Sugestão de compra</span><span>'+qtdTxt(sug.un)+' '+esc(m.unidade)+(sug.emb?' ('+sug.emb+' '+esc(m.embalagem||'emb.')+')':'')+'</span></div>':'')+
     '</div>'+
     (prods.length?'<div><span class="ficha-sub">Usado nos produtos</span><div class="ficha-chips">'+prods.map(function(p){var q=p.insumos.filter(function(i){return i.materialId===m.id;})[0].qtd;return '<a class="chip teal" href="#produto-'+p.id+'" data-acao="fechar">'+esc(p.nome)+' · '+qtdTxt(q)+'</a>';}).join('')+'</div></div>':'')+
-    '<div class="acoes ficha-rodape"><button type="button" class="btn contorno" data-acao="editar-mat" data-id="'+m.id+'">Editar</button><button type="button" class="btn contorno" data-acao="hist-mat" data-id="'+m.id+'">Histórico</button>'+(n.st!=='ok'?'<a class="btn" href="#nova-compra-sugerida" data-acao="fechar">Comprar</a>':'')+'</div>';
+    '<div class="acoes ficha-rodape"><button type="button" class="btn contorno" data-acao="editar-mat" data-id="'+m.id+'">Editar</button><button type="button" class="btn contorno" data-acao="hist-mat" data-id="'+m.id+'">Histórico</button>'+(n.st!=='ok'?'<a class="btn" href="#nova-compra-sugerida" data-acao="fechar">Comprar</a>':'')+'</div>'+
+    '<button type="button" class="btn perigo-texto" data-acao="excluir-mat" data-id="'+m.id+'">Excluir material</button>';
 }
 function formMaterial(m){
   var e=!!m;m=m||{nome:'',descricao:'',categoria:'',unidade:'un',qtd:0,minimo:0,fornecedor:'',embalagem:'',unidEmb:0,valorEmb:null,custo:0};
@@ -1208,7 +1248,17 @@ document.addEventListener('click',function(e){
     modal('<h2>Transformar em pedido?</h2><p style="margin:0;color:var(--sec)">Cria um pedido para '+esc(o.cliente)+' com os mesmos itens, valores e quantidades ('+brl(totalOrc(o))+'). O orçamento fica como aprovado. O estoque só baixa quando o pedido chegar em “'+esc(etapaBaixaNome())+'”.</p><div class="acoes"><button type="button" class="btn" data-acao="orc-converter-ok" data-num="'+o.num+'">Criar pedido</button><button type="button" class="btn contorno" data-acao="fechar">Cancelar</button></div>');}
   else if(a==='orc-converter-ok'){o=acharOrc(b.getAttribute('data-num'));fecharModal();var np=null;
     executar(async function(){np=checar(await sb.rpc('converter_orcamento',{p_orcamento:o.id}));}).then(function(ok){if(ok){aviso('Pedido '+numPedido(np)+' criado a partir do orçamento.');ir('editar-pedido-'+np);}});}
-  else if(a==='orc-excluir'){o=acharOrc(b.getAttribute('data-num'));
+  else if(a==='sel-entrar'){estado.sel={tela:b.getAttribute('data-t'),ids:{}};desenhar();}
+  else if(a==='sel-sair'){estado.sel=null;desenhar();}
+  else if(a==='sel-toggle'){var sid=b.getAttribute('data-id');if(estado.sel.ids[sid])delete estado.sel.ids[sid];else estado.sel.ids[sid]=1;desenhar();}
+  else if(a==='sel-todos'){var mk=b.getAttribute('data-marcar')==='1';b.getAttribute('data-ids').split(',').forEach(function(x){if(mk)estado.sel.ids[x]=1;else delete estado.sel.ids[x];});desenhar();}
+  else if(a==='sel-excluir'){confirmarExclusao(estado.sel.tela,Object.keys(estado.sel.ids));}
+  else if(a==='excluir-mat'){fecharModal();confirmarExclusao('materiais',[b.getAttribute('data-id')]);}
+  else if(a==='excluir-sel-ok'){var tt=b.getAttribute('data-t'),lids=b.getAttribute('data-ids').split(',').filter(Boolean);fecharModal();
+    executar(async function(){if(tt==='materiais'){var rx=await sb.rpc('excluir_materiais',{p_ids:lids});if(rx.error&&/excluir_materiais|function|PGRST202/i.test((rx.error.message||'')+(rx.error.code||'')))throw new Error('Falta ativar a exclusão no banco: rode o arquivo 11_excluir_materiais.sql no Supabase. Nada foi apagado.');checar(rx);}else checar(await sb.from('orcamentos').delete().in('id',lids));},
+      lids.length+(tt==='materiais'?(lids.length>1?' materiais excluídos.':' material excluído.'):(lids.length>1?' orçamentos excluídos.':' orçamento excluído.'))).then(function(ok){if(ok){estado.sel=null;ir(tt==='materiais'?'estoque':'orcamentos');}});}
+  else if(a==='orc-excluir'){o=acharOrc(b.getAttribute('data-num'));confirmarExclusao('orcamentos',[o.id]);}
+  else if(a==='orc-excluir-velho'){o=acharOrc(b.getAttribute('data-num'));
     modal('<h2>Excluir orçamento '+numPedido(o.num)+'?</h2><p style="margin:0;color:var(--sec)">Ele some da lista. Se só não foi aceito, prefira marcar como “Recusado”.</p><div class="acoes"><button type="button" class="btn perigo" data-acao="orc-excluir-ok" data-num="'+o.num+'">Excluir</button><button type="button" class="btn contorno" data-acao="fechar">Cancelar</button></div>');}
   else if(a==='orc-excluir-ok'){o=acharOrc(b.getAttribute('data-num'));fecharModal();executar(async function(){checar(await sb.from('orcamentos').delete().eq('id',o.id));},'Orçamento excluído.').then(function(ok){if(ok)ir('orcamentos');});}
   /* caixa */
