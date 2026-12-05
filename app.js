@@ -126,7 +126,7 @@ function mapProduto(r){
 }
 function mapOrcamento(r){
   return {id:r.id,num:r.numero,cliente:r.cliente_nome,contato:r.contato||'',data:r.data,validade:r.validade,prazo:r.prazo||'',canal:r.canal,status:r.status,
-    desconto:num(r.desconto),frete:num(r.frete),obs:r.observacoes||'',pedidoId:r.pedido_id,criadoPor:r.criado_por||'',
+    desconto:num(r.desconto),frete:num(r.frete),obs:r.observacoes||'',pedidoId:r.pedido_id,criadoPor:r.criado_por||'',clienteId:r.cliente_id||null,cd:r.cliente_dados||{},condicoes:r.condicoes_pagamento||'',
     itens:(r.orcamento_itens||[]).slice().sort(function(a,b){return a.ordem-b.ordem;}).map(function(i){return {produtoId:i.produto_id,descricao:i.descricao,variacao:i.variacao||'',qtd:num(i.quantidade),custo:num(i.custo_unitario),acrescimo:i.acrescimo_percentual==null?null:num(i.acrescimo_percentual),preco:num(i.preco_unitario),insumos:i.insumos||[]};})};
 }
 async function recarregar(){
@@ -148,7 +148,7 @@ async function recarregar(){
   db.materiais=checar(res[2]).map(function(m){return {id:m.id,nome:m.nome,descricao:m.descricao||'',unidade:m.unidade,qtd:num(m.quantidade),minimo:num(m.minimo),custo:num(m.custo_unitario),fornecedor:m.fornecedor||'',ultimaCompra:m.ultima_compra,categoria:m.categoria||'',embalagem:m.embalagem||'',unidEmb:num(m.unidades_embalagem),valorEmb:m.valor_embalagem==null?null:num(m.valor_embalagem)};});
   db.clientes=checar(res[3]);
   var c=checar(res[4])||{};
-  db.cfg={faixas:(Array.isArray(c.shopee_faixas)&&c.shopee_faixas.length?c.shopee_faixas:FAIXAS_SHOPEE).map(function(x){return {ate:x.ate==null?null:num(x.ate),pct:num(x.pct),fixo:num(x.fixo)};}),adicional:num(c.shopee_adicional_item),meta:num(c.meta_mensal),shopeePct:num(c.shopee_percentual),shopeeFixo:num(c.shopee_fixo),shopeeFixoPor:c.shopee_fixo_por||'pedido',outrasPct:num(c.outras_despesas_percentual),statusBaixa:c.status_baixa||'em_producao'};
+  db.cfg={temEmpresa:Object.prototype.hasOwnProperty.call(c,'empresa'),empresa:c.empresa||{},faixas:(Array.isArray(c.shopee_faixas)&&c.shopee_faixas.length?c.shopee_faixas:FAIXAS_SHOPEE).map(function(x){return {ate:x.ate==null?null:num(x.ate),pct:num(x.pct),fixo:num(x.fixo)};}),adicional:num(c.shopee_adicional_item),meta:num(c.meta_mensal),shopeePct:num(c.shopee_percentual),shopeeFixo:num(c.shopee_fixo),shopeeFixoPor:c.shopee_fixo_por||'pedido',outrasPct:num(c.outras_despesas_percentual),statusBaixa:c.status_baixa||'em_producao'};
   db.usos=checar(res[5]).map(function(u){return {id:u.id,materialId:u.material_id,pedidoId:u.pedido_id,tipo:u.tipo,origem:u.origem||'manual',qtd:num(u.quantidade),custo:num(u.custo_unitario),data:iso(new Date(u.criado_em))};});
   db.produtos=checar(res[6]).map(mapProduto);
   db.orcamentos=checar(res[7]).map(mapOrcamento);
@@ -704,10 +704,10 @@ function atualizarFormProduto(){
   if(ld!==''||lp!==''){var alvo=ld!==''?num(ld):custo*num(lp)/100,pr=precoParaLucro(custo,alvo,canal);inv='<div class="valores"><div class="total"><span>Preço necessário'+(canal==='Shopee'?' (já com taxas)':'')+'</span><span>'+brl(pr)+'</span></div><div><span>Lucro após taxas</span><span>'+brl(alvo)+'</span></div></div><button type="button" class="btn contorno peq" data-acao="usar-preco" data-preco="'+pr+'">Usar este preço</button>';}
   document.getElementById('pf-inv').innerHTML=inv;
 }
-async function reduzirImagem(arq){
+async function reduzirImagem(arq,tipo){
   return new Promise(function(ok,erro){
     var img=new Image(),url=URL.createObjectURL(arq);
-    img.onload=function(){var max=900,w=img.width,h=img.height,e=Math.min(1,max/Math.max(w,h));var c=document.createElement('canvas');c.width=Math.round(w*e);c.height=Math.round(h*e);c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(url);c.toBlob(function(b){b?ok(b):erro(new Error('Não foi possível ler a imagem.'));},'image/jpeg',0.85);};
+    img.onload=function(){var max=900,w=img.width,h=img.height,e=Math.min(1,max/Math.max(w,h));var c=document.createElement('canvas');c.width=Math.round(w*e);c.height=Math.round(h*e);c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(url);c.toBlob(function(b){b?ok(b):erro(new Error('Não foi possível ler a imagem.'));},tipo||'image/jpeg',0.85);};
     img.onerror=function(){erro(new Error('Não foi possível ler a imagem.'));};
     img.src=url;
   });
@@ -807,27 +807,78 @@ function linhaMatOrc(mid,q){
   var k=++uidN;
   return '<div class="orc-mat" style="display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto;gap:8px;align-items:end"><div class="campo"><label for="om-'+k+'">Material</label><select id="om-'+k+'" name="mat"><option value="">Escolha…</option>'+db.materiais.map(function(m){return '<option value="'+m.id+'"'+(m.id===mid?' selected':'')+'>'+esc(m.nome)+' · '+brl4(m.custo)+'/'+esc(m.unidade)+'</option>';}).join('')+'</select></div><div class="campo"><label for="omq-'+k+'">Qtd. por unidade</label><input id="omq-'+k+'" name="matq" type="number" min="0.001" step="0.001" value="'+(q||1)+'"></div><button type="button" class="btn perigo peq" data-acao="orc-rem-mat" aria-label="Remover material">×</button></div>';
 }
+/* ---------- dados da empresa e do cliente ---------- */
+var EMPRESA_PADRAO={nome_fantasia:'LP Personalizados',telefone:'(19) 99650-7490',validade_dias:7};
+var CAMPOS_END=['cep','rua','numero','complemento','bairro','cidade','uf'];
+function empresa(){var e=Object.assign({},EMPRESA_PADRAO),x=db.cfg.empresa||{};Object.keys(x).forEach(function(k){if(x[k]!==''&&x[k]!=null)e[k]=x[k];});return e;}
+function soDig(v){return String(v||'').replace(/\D/g,'');}
+function fmtDoc(v){var d=soDig(v);if(d.length===11)return d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/,'$1.$2.$3-$4');if(d.length===14)return d.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/,'$1.$2.$3/$4-$5');return String(v||'').trim();}
+function fmtTel(v){var d=soDig(v);if(d.length===13&&d.slice(0,2)==='55')d=d.slice(2);if(d.length===11)return '('+d.slice(0,2)+') '+d.slice(2,7)+'-'+d.slice(7);if(d.length===10)return '('+d.slice(0,2)+') '+d.slice(2,6)+'-'+d.slice(6);return String(v||'').trim();}
+function fmtCep(v){var d=soDig(v);return d.length===8?d.slice(0,5)+'-'+d.slice(5):String(v||'').trim();}
+function linhasEndereco(d){d=d||{};var l1=[d.rua,d.numero].filter(Boolean).join(', ')+(d.complemento?(d.rua||d.numero?' · ':'')+d.complemento:''),l2=[d.bairro,[d.cidade,d.uf].filter(Boolean).join('/')].filter(Boolean).join(' · ')+(d.cep?(d.bairro||d.cidade?' · ':'')+'CEP '+fmtCep(d.cep):'');return [l1,l2].filter(function(x){return x&&x.trim();});}
+function clienteDoCadastro(c){var d={tipo:c.tipo_pessoa||'PF',documento:c.documento||'',email:c.email||''};CAMPOS_END.forEach(function(k){d[k]=c[k]||'';});if(!d.rua&&c.endereco)d.rua=c.endereco;return d;}
+function camposEndereco(d,pre){
+  d=d||{};var k=pre||'oc';
+  return '<div class="campo"><label for="'+k+'-cep">CEP</label><input id="'+k+'-cep" name="cep" inputmode="numeric" autocomplete="postal-code" maxlength="9" placeholder="00000-000" value="'+esc(fmtCep(d.cep))+'"><small class="dica" data-cep-msg></small></div>'+
+  '<div class="campo todo"><label for="'+k+'-rua">Rua</label><input id="'+k+'-rua" name="rua" autocomplete="address-line1" value="'+esc(d.rua||'')+'"></div>'+
+  '<div class="campo"><label for="'+k+'-num">Número</label><input id="'+k+'-num" name="numero" value="'+esc(d.numero||'')+'"></div>'+
+  '<div class="campo"><label for="'+k+'-cpl">Complemento</label><input id="'+k+'-cpl" name="complemento" placeholder="Apto, sala, bloco…" value="'+esc(d.complemento||'')+'"></div>'+
+  '<div class="campo"><label for="'+k+'-bai">Bairro</label><input id="'+k+'-bai" name="bairro" value="'+esc(d.bairro||'')+'"></div>'+
+  '<div class="campo"><label for="'+k+'-cid">Cidade</label><input id="'+k+'-cid" name="cidade" autocomplete="address-level2" value="'+esc(d.cidade||'')+'"></div>'+
+  '<div class="campo"><label for="'+k+'-uf">UF</label><input id="'+k+'-uf" name="uf" maxlength="2" autocapitalize="characters" placeholder="SP" value="'+esc(d.uf||'')+'"></div>';
+}
+function lerEndereco(f){var d={};CAMPOS_END.forEach(function(k){d[k]=f[k]?f[k].value.trim():'';});d.uf=d.uf.toUpperCase();d.cep=fmtCep(d.cep);return d;}
+function rotulosPessoa(f){
+  if(!f||!f.tipo)return;var pj=f.querySelector('[name=tipo]:checked')&&f.querySelector('[name=tipo]:checked').value==='PJ';
+  var ln=f.querySelector('[data-rot=nome]'),ld=f.querySelector('[data-rot=doc]');
+  if(ln)ln.textContent=pj?'Razão social':'Nome completo';if(ld)ld.textContent=pj?'CNPJ (opcional)':'CPF (opcional)';
+  if(f.documento)f.documento.placeholder=pj?'00.000.000/0000-00':'000.000.000-00';
+}
+var cepBuscando='';
+async function buscarCep(inp){
+  var d=soDig(inp.value),f=inp.form,msg=inp.parentNode.querySelector('[data-cep-msg]');if(d.length!==8||cepBuscando===d)return;cepBuscando=d;
+  if(msg)msg.textContent='Buscando endereço…';
+  try{var r=await fetch('https://viacep.com.br/ws/'+d+'/json/'),j=await r.json();
+    if(j.erro){if(msg)msg.textContent='CEP não encontrado. Preencha à mão.';return;}
+    inp.value=fmtCep(d);if(j.logradouro)f.rua.value=j.logradouro;if(j.bairro)f.bairro.value=j.bairro;if(j.localidade)f.cidade.value=j.localidade;if(j.uf)f.uf.value=j.uf;
+    if(msg)msg.textContent='Endereço preenchido. Confira e coloque o número.';if(f.numero&&!f.numero.value)f.numero.focus();
+  }catch(e){if(msg)msg.textContent='Não deu para buscar o CEP agora. Preencha à mão.';}
+  finally{setTimeout(function(){cepBuscando='';},1500);}
+}
+function avisoAtivar(o_que){return db.cfg.temEmpresa?'':'<div class="aviso-demo" style="background:var(--ouro-cl);color:var(--ouro-esc)">Falta um passo para guardar '+o_que+': rodar o arquivo <b>12_orcamento_profissional.sql</b> no Supabase. Enquanto isso, o resto funciona normalmente.</div>';}
 function telaFormOrc(o,dup){
-  var ed=!!o&&!dup;
-  var base=o||{cliente:'',contato:'',data:hoje(),validade:maisDias(7),prazo:'',canal:'WhatsApp',status:'elaboracao',desconto:0,frete:0,obs:'',itens:[null]};
-  var dataO=dup||!o?hoje():base.data,val=dup?maisDias(7):(base.validade||'');
+  var ed=!!o&&!dup,e=empresa();
+  var base=o||{cliente:'',contato:'',data:hoje(),validade:maisDias(num(e.validade_dias)||7),prazo:e.prazo_padrao||'',condicoes:e.condicoes_padrao||'',canal:'WhatsApp',status:'elaboracao',desconto:0,frete:0,obs:e.obs_padrao||'',itens:[null],cd:{tipo:'PF'},clienteId:null};
+  var cd=base.cd||{},pj=cd.tipo==='PJ',temEnd=CAMPOS_END.some(function(k){return cd[k];});
+  var dataO=dup||!o?hoje():base.data,val=dup?maisDias(num(e.validade_dias)||7):(base.validade||'');
   return '<div class="cab"><div><h1>'+(ed?'Editar orçamento '+numPedido(o.num):dup?'Duplicar orçamento '+numPedido(o.num):'Novo orçamento')+'</h1><p>'+(ed?'':'O número é gerado ao salvar.')+'</p></div>'+(o?'<a class="btn contorno" href="#orcamento-'+o.num+'">Voltar</a>':'')+'</div>'+
-  (ed&&o.pedidoId?'<div class="aviso-demo">Este orçamento já virou pedido. Mudanças aqui não alteram o pedido.</div>':'')+
+  (ed&&o.pedidoId?'<div class="aviso-demo">Este orçamento já virou pedido. Mudanças aqui não alteram o pedido.</div>':'')+avisoAtivar('os dados completos do cliente e as condições de pagamento')+
   '<form data-form="orcamento" '+(ed?'data-id="'+o.id+'"':'')+' style="display:flex;flex-direction:column;gap:14px">'+
   '<datalist id="lista-clientes">'+db.clientes.map(function(c){return '<option value="'+esc(c.nome)+'">';}).join('')+'</datalist>'+
-  '<section class="card"><h2>Cliente</h2><div class="campos">'+
-    '<div class="campo"><label for="oc-cli">Nome do cliente</label><input id="oc-cli" name="cliente" required list="lista-clientes" autocomplete="off" value="'+esc(base.cliente)+'"></div>'+
-    '<div class="campo"><label for="oc-con">Contato (WhatsApp)</label><input id="oc-con" name="contato" inputmode="tel" value="'+esc(base.contato)+'"></div>'+
+  '<input type="hidden" name="clienteId" value="'+esc(base.clienteId||'')+'">'+
+  '<section class="card"><h2>Dados do cliente</h2>'+
+    '<div class="seg" role="radiogroup" aria-label="Tipo de cliente"><label><input type="radio" name="tipo" value="PF"'+(pj?'':' checked')+'><span>Pessoa física</span></label><label><input type="radio" name="tipo" value="PJ"'+(pj?' checked':'')+'><span>Empresa (CNPJ)</span></label></div>'+
+    '<div class="campos">'+
+    '<div class="campo todo"><label for="oc-cli" data-rot="nome">'+(pj?'Razão social':'Nome completo')+'</label><input id="oc-cli" name="cliente" required list="lista-clientes" autocomplete="off" value="'+esc(base.cliente)+'"><small class="dica" id="oc-cli-msg"></small></div>'+
+    '<div class="campo"><label for="oc-doc" data-rot="doc">'+(pj?'CNPJ (opcional)':'CPF (opcional)')+'</label><input id="oc-doc" name="documento" inputmode="numeric" placeholder="'+(pj?'00.000.000/0000-00':'000.000.000-00')+'" value="'+esc(cd.documento||'')+'"></div>'+
+    '<div class="campo"><label for="oc-con">Telefone / WhatsApp</label><input id="oc-con" name="contato" inputmode="tel" autocomplete="tel" value="'+esc(base.contato)+'"></div>'+
+    '<div class="campo todo"><label for="oc-em">E-mail</label><input id="oc-em" name="email" type="email" inputmode="email" autocomplete="email" value="'+esc(cd.email||'')+'"></div>'+
+    '</div>'+
+    '<details class="det-end"'+(temEnd?' open':'')+'><summary>Endereço do cliente <span class="dica">(opcional)</span></summary><div class="campos" style="margin-top:10px">'+camposEndereco(cd,'oc')+'</div></details>'+
+    '<label class="check"><input type="checkbox" name="salvarCli" checked> Guardar estes dados no cadastro do cliente</label>'+
+  '</section>'+
+  '<section class="card"><h2>Orçamento</h2><div class="campos">'+
+    '<div class="campo"><label for="oc-dt">Data de emissão</label><input id="oc-dt" name="data" type="date" value="'+esc(dataO)+'"></div>'+
+    '<div class="campo"><label for="oc-va">Válido até</label><input id="oc-va" name="validade" type="date" value="'+esc(val)+'"></div>'+
     '<div class="campo"><label for="oc-can">Canal</label><select id="oc-can" name="canal">'+opcoes(ORIGENS,base.canal)+'</select></div>'+
     '<div class="campo"><label for="oc-st">Situação</label><select id="oc-st" name="status">'+opcoes(STATUS_ORC.filter(function(s){return s[0]!=='vencido';}).map(function(s){return [s[0],s[1]];}),dup?'elaboracao':base.status)+'</select></div>'+
-    '<div class="campo"><label for="oc-dt">Data</label><input id="oc-dt" name="data" type="date" value="'+esc(dataO)+'"></div>'+
-    '<div class="campo"><label for="oc-va">Válido até</label><input id="oc-va" name="validade" type="date" value="'+esc(val)+'"></div>'+
   '</div></section>'+
-  '<section class="card"><div class="linha-tit"><h2>Itens</h2><button type="button" class="btn contorno peq" data-acao="add-item-orc">+ Adicionar item</button></div><div id="itens-orc" style="display:flex;flex-direction:column;gap:10px">'+base.itens.map(linhaItemOrc).join('')+'</div></section>'+
+  '<section class="card"><div class="linha-tit"><h2>Produtos e serviços</h2><button type="button" class="btn contorno peq" data-acao="add-item-orc">+ Adicionar item</button></div><div id="itens-orc" style="display:flex;flex-direction:column;gap:10px">'+base.itens.map(linhaItemOrc).join('')+'</div></section>'+
   '<section class="card"><h2>Valores e condições</h2><div class="campos">'+
     '<div class="campo"><label for="oc-de">Desconto (R$)</label><input id="oc-de" name="desconto" type="number" min="0" step="0.01" value="'+num(base.desconto)+'"></div>'+
     '<div class="campo"><label for="oc-fr">Frete (R$)</label><input id="oc-fr" name="frete" type="number" min="0" step="0.01" value="'+num(base.frete)+'"></div>'+
-    '<div class="campo"><label for="oc-pz">Prazo de produção</label><input id="oc-pz" name="prazo" value="'+esc(base.prazo)+'" placeholder="Ex.: 10 dias úteis após a aprovação da arte"></div>'+
+    '<div class="campo todo"><label for="oc-cp">Condições de pagamento</label><textarea id="oc-cp" name="condicoes" rows="2" placeholder="Ex.: 50% na aprovação e 50% na entrega · Pix, cartão ou dinheiro">'+esc(base.condicoes||'')+'</textarea></div>'+
+    '<div class="campo todo"><label for="oc-pz">Prazo de produção e entrega</label><input id="oc-pz" name="prazo" value="'+esc(base.prazo)+'" placeholder="Ex.: 10 dias úteis após a aprovação da arte"></div>'+
     '<div class="campo todo"><label for="oc-ob">Observações para o cliente</label><textarea id="oc-ob" name="obs">'+esc(base.obs)+'</textarea></div>'+
   '</div><div id="oc-tot"></div></section>'+
   '<section class="card escuro"><h2>Só para vocês</h2><div id="oc-int"></div></section>'+
@@ -863,8 +914,10 @@ async function salvarOrcForm(f){
   var itens=lerItensOrc(f);
   if(!itens.length){aviso('Adicione pelo menos um item.');return;}
   for(var i=0;i<itens.length;i++){if(!itens[i].descricao&&!itens[i].pr){aviso('Descreva cada item.');return;}if(itens[i].qtd<=0){aviso('Informe a quantidade de cada item.');return;}}
+  var cdados=Object.assign({tipo:(f.querySelector('[name=tipo]:checked')||{}).value||'PF',documento:fmtDoc(f.documento.value),email:f.email.value.trim()},lerEndereco(f));
   var dados={id:f.getAttribute('data-id')||null,cliente_nome:f.cliente.value.trim(),contato:f.contato.value.trim(),canal:f.canal.value,status:f.status.value,data:f.data.value,validade:f.validade.value,
     prazo:f.prazo.value.trim(),desconto:num(f.desconto.value),frete:num(f.frete.value),observacoes:f.obs.value.trim(),
+    cliente_id:f.clienteId.value||null,cliente_dados:cdados,condicoes_pagamento:f.condicoes.value.trim(),salvar_cliente:f.salvarCli.checked,
     itens:itens.map(function(i){return {produto_id:i.produtoId,descricao:i.descricao||(i.pr?i.pr.nome:''),variacao:i.variacao,quantidade:i.qtd,custo_unitario:i.custo,acrescimo_percentual:i.acrescimo===''?null:num(i.acrescimo),preco_unitario:i.preco,insumos:i.produtoId?[]:i.mats};})};
   var numero=null;
   var ok=await executar(async function(){numero=checar(await sb.rpc('salvar_orcamento',{p:dados}));});
@@ -875,13 +928,20 @@ function telaOrcamento(o){
   var total=totalOrc(o),tx=taxasCanal(o.canal,o.itens.map(function(i){return {preco:i.preco,qtd:i.qtd};})),lucro=total-custoT-tx.total-o.frete,ped=o.pedidoId?acharPedidoId(o.pedidoId):null;
   var nec=necessidades(o.itens.map(function(i){var pr=i.produtoId?acharProduto(i.produtoId):null;return {qtd:i.qtd,insumos:pr?pr.insumos.map(function(x){return {material_id:x.materialId,quantidade:x.qtd};}):i.insumos};}));
   return '<div class="cab"><div style="display:flex;align-items:center;gap:10px"><a href="#orcamentos" class="btn contorno peq" aria-label="Voltar para orçamentos">'+icone('voltar')+'</a><div><h1>Orçamento '+numPedido(o.num)+'</h1><p>'+dataLonga(o.data)+(o.validade?' · válido até '+dataLonga(o.validade):'')+' · '+esc(o.canal)+'</p></div></div><div class="acoes">'+chipOrc(o)+'</div></div>'+
-  '<div class="acoes"><button type="button" class="btn" data-acao="orc-copiar" data-num="'+o.num+'">'+icone('copiar')+'Copiar para WhatsApp</button><button type="button" class="btn ouro" data-acao="orc-pdf" data-num="'+o.num+'">'+icone('pdf')+'Gerar PDF</button>'+
-    (ped?'<a class="btn contorno" href="#pedido-'+ped.num+'">Ver pedido '+numPedido(ped.num)+'</a>':'<button type="button" class="btn contorno" data-acao="orc-converter" data-num="'+o.num+'">Transformar em pedido</button>')+'</div>'+
+  '<section class="card emitir"><h2>Enviar para o cliente</h2><div class="emitir-grade">'+
+    '<button type="button" class="btn ouro" data-acao="orc-ver" data-num="'+o.num+'">'+icone('pdf')+'Ver PDF</button>'+
+    '<button type="button" class="btn" data-acao="orc-pdf" data-num="'+o.num+'">'+icone('pdf')+'Salvar / enviar PDF</button>'+
+    '<button type="button" class="btn contorno" data-acao="orc-wpp" data-num="'+o.num+'">'+icone('wpp')+'WhatsApp</button>'+
+    '<button type="button" class="btn contorno" data-acao="orc-email" data-num="'+o.num+'">E-mail</button>'+
+  '</div><p class="dica" style="margin:0">No celular, “Salvar / enviar PDF” abre o compartilhar: escolha WhatsApp, E-mail ou Arquivos. Os botões WhatsApp e E-mail mandam o resumo em texto.</p>'+
+  '<div class="acoes"><a class="btn contorno peq" href="#editar-orcamento-'+o.num+'">Editar</a><button type="button" class="btn contorno peq" data-acao="orc-copiar" data-num="'+o.num+'">'+icone('copiar')+'Copiar texto</button>'+
+    (ped?'<a class="btn contorno peq" href="#pedido-'+ped.num+'">Ver pedido '+numPedido(ped.num)+'</a>':'<button type="button" class="btn contorno peq" data-acao="orc-converter" data-num="'+o.num+'">Transformar em pedido</button>')+'</div></section>'+
   '<div class="dupla"><div class="larga" style="display:flex;flex-direction:column;gap:14px">'+
-  '<section class="card"><h2>'+esc(o.cliente)+'</h2>'+(o.contato?'<p style="margin:0;color:var(--sec)">'+esc(o.contato)+'</p>':'')+
+  '<section class="card"><span class="rotulo-sec">Cliente'+(o.cd.tipo==='PJ'?' · empresa':'')+'</span><h2>'+esc(o.cliente)+'</h2>'+
+    (function(){var d=o.cd||{},l=[];if(d.documento)l.push((d.tipo==='PJ'?'CNPJ ':'CPF ')+esc(d.documento));if(o.contato)l.push(esc(fmtTel(o.contato)));if(d.email)l.push(esc(d.email));var en=linhasEndereco(d);return (l.length?'<p style="margin:0;color:var(--sec);font-size:14px">'+l.join(' · ')+'</p>':'')+(en.length?'<p style="margin:0;color:var(--sec);font-size:14px">'+en.map(esc).join('<br>')+'</p>':'');})()+
     '<div class="lista">'+o.itens.map(function(i){return '<div class="item"><div class="info"><b>'+esc(i.descricao)+(i.variacao?' ('+esc(i.variacao)+')':'')+'</b><span>'+qtdTxt(i.qtd)+' × '+brl(i.preco)+'</span></div><b>'+brl(i.qtd*i.preco)+'</b></div>';}).join('')+'</div>'+
     '<div class="valores"><div><span>Subtotal</span><span>'+brl(sub)+'</span></div>'+(o.desconto?'<div><span>Desconto</span><span>− '+brl(o.desconto)+'</span></div>':'')+(o.frete?'<div><span>Frete</span><span>'+brl(o.frete)+'</span></div>':'')+'<div class="total"><span>Total</span><span>'+brl(total)+'</span></div></div>'+
-    (o.prazo?'<p style="margin:0;font-size:14px"><b>Prazo:</b> '+esc(o.prazo)+'</p>':'')+(o.obs?'<p style="margin:0;font-size:14px;white-space:pre-line"><b>Observações:</b> '+esc(o.obs)+'</p>':'')+
+    (o.condicoes?'<p style="margin:0;font-size:14px;white-space:pre-line"><b>Pagamento:</b> '+esc(o.condicoes)+'</p>':'')+(o.prazo?'<p style="margin:0;font-size:14px"><b>Prazo:</b> '+esc(o.prazo)+'</p>':'')+(o.obs?'<p style="margin:0;font-size:14px;white-space:pre-line"><b>Observações:</b> '+esc(o.obs)+'</p>':'')+
   '</section>'+
   (nec.length?'<section class="card"><h2>Materiais necessários</h2>'+tabelaNecessidades(nec,null).replace(/<p class="dica"[\s\S]*<\/p>$/,'<p class="dica" style="margin:0">O orçamento não baixa o estoque. A baixa acontece só no pedido.</p>')+'</section>':'')+
   '</div><div class="estreita" style="display:flex;flex-direction:column;gap:14px">'+
@@ -893,7 +953,7 @@ function telaOrcamento(o){
 }
 function textoOrc(o){
   var sub=0,l=[];
-  l.push('*Orçamento nº '+String(o.num).padStart(4,'0')+' — LP Personalizados*');
+  l.push('*Orçamento nº '+String(o.num).padStart(4,'0')+' — '+empresa().nome_fantasia+'*');
   l.push('Cliente: '+o.cliente);
   l.push('Data: '+dataLonga(o.data)+(o.validade?' · Válido até '+dataLonga(o.validade):''));
   l.push('');
@@ -903,51 +963,96 @@ function textoOrc(o){
   if(o.desconto)l.push('Desconto: − '+brl(o.desconto));
   if(o.frete)l.push('Frete: '+brl(o.frete));
   l.push('*Total: '+brl(totalOrc(o))+'*');
+  if(o.condicoes)l.push('Pagamento: '+o.condicoes);
   if(o.prazo)l.push('Prazo: '+o.prazo);
   if(o.obs)l.push('Obs.: '+o.obs);
+  var e=empresa();l.push('');l.push(e.nome_fantasia+(e.telefone?' · '+e.telefone:'')+(e.email?' · '+e.email:''));
   return l.join('\n');
 }
 var logoDataUrl=null;
-async function carregarLogo(){
-  if(logoDataUrl)return logoDataUrl;
-  return new Promise(function(ok){var img=new Image();img.crossOrigin='anonymous';img.onload=function(){var c=document.createElement('canvas');c.width=img.width;c.height=img.height;c.getContext('2d').drawImage(img,0,0);try{logoDataUrl=c.toDataURL('image/png');}catch(e){logoDataUrl=null;}ok(logoDataUrl);};img.onerror=function(){ok(null);};img.src=LOGO;});
+var logosCache={};
+async function carregarLogo(url){
+  url=url||empresa().logo_url||LOGO;
+  if(logosCache[url]!==undefined)return logosCache[url]?logosCache[url].d:null;
+  return new Promise(function(ok){var img=new Image();img.crossOrigin='anonymous';
+    img.onload=function(){var c=document.createElement('canvas');c.width=img.naturalWidth;c.height=img.naturalHeight;c.getContext('2d').drawImage(img,0,0);try{logosCache[url]={d:c.toDataURL('image/png'),w:img.naturalWidth,h:img.naturalHeight};}catch(e){logosCache[url]=null;}ok(logosCache[url]?logosCache[url].d:null);};
+    img.onerror=function(){if(url!==LOGO){carregarLogo(LOGO).then(function(d){logosCache[url]=logosCache[LOGO];ok(d);});}else{logosCache[url]=null;ok(null);}};img.src=url;});
 }
-async function gerarPdfOrc(o){
-  if(!window.jspdf){aviso('O gerador de PDF não carregou. Confira a internet e tente de novo.');return;}
-  var J=window.jspdf.jsPDF,doc=new J({unit:'mm',format:'a4'}),W=210,M=16,y=16;
-  var logo=await carregarLogo();
-  doc.setFillColor(17,19,24);doc.rect(0,0,W,42,'F');doc.setFillColor(43,179,192);doc.rect(0,42,W,1.6,'F');
-  if(logo)doc.addImage(logo,'PNG',M,5,45,32);
-  doc.setTextColor(255,255,255);doc.setFont('helvetica','bold');doc.setFontSize(20);doc.text('ORÇAMENTO',W-M,18,{align:'right'});
-  doc.setFontSize(11);doc.setFont('helvetica','normal');doc.text('Nº '+String(o.num).padStart(4,'0'),W-M,25,{align:'right'});
-  doc.text('Data: '+dataLonga(o.data),W-M,31,{align:'right'});if(o.validade)doc.text('Válido até: '+dataLonga(o.validade),W-M,37,{align:'right'});
-  y=54;doc.setTextColor(17,19,24);doc.setFont('helvetica','bold');doc.setFontSize(10);doc.text('CLIENTE',M,y);
-  doc.setFont('helvetica','normal');doc.setFontSize(12);doc.text(o.cliente,M,y+6);if(o.contato){doc.setFontSize(10);doc.setTextColor(91,98,112);doc.text(o.contato,M,y+11.5);}
-  y+=22;
-  var cx=[M,M+104,M+128,M+154];
-  doc.setFillColor(11,122,136);doc.rect(M,y,W-2*M,9,'F');doc.setTextColor(255,255,255);doc.setFont('helvetica','bold');doc.setFontSize(10);
-  doc.text('Descrição',cx[0]+3,y+6);doc.text('Qtd.',cx[1]+16,y+6,{align:'right'});doc.text('Valor unit.',cx[2]+24,y+6,{align:'right'});doc.text('Total',W-M-3,y+6,{align:'right'});
-  y+=9;doc.setFont('helvetica','normal');doc.setTextColor(17,19,24);
+function proporcaoLogo(url){var x=logosCache[url||empresa().logo_url||LOGO];return x&&x.w?x.w/x.h:1.4;}
+async function montarPdfOrc(o){
+  var J=window.jspdf.jsPDF,doc=new J({unit:'mm',format:'a4'}),W=210,M=15,y,e=empresa(),d=o.cd||{};
+  var TEAL=[11,122,136],ESC=[17,19,24],SEC=[91,98,112],CL=[244,246,248],LIN=[224,228,233];
+  function cor(c){doc.setTextColor(c[0],c[1],c[2]);}
+  var logo=await carregarLogo(),pr=proporcaoLogo();
+  // cabeçalho: logo + dados da empresa
+  var lh=26,lw=Math.min(52,lh*pr);if(lw===52)lh=52/pr;
+  if(logo)doc.addImage(logo,'PNG',M,10,lw,lh);
+  var xe=W-M,ye=14;doc.setFont('helvetica','bold');doc.setFontSize(13);cor(ESC);doc.text(e.nome_fantasia||'',xe,ye,{align:'right'});ye+=5;
+  doc.setFont('helvetica','normal');doc.setFontSize(8.6);cor(SEC);
+  var le=[];if(e.razao_social)le.push(e.razao_social);if(e.cnpj)le.push('CNPJ '+e.cnpj);
+  var ct=[e.telefone,e.email].filter(Boolean).join(' · ');if(ct)le.push(ct);
+  linhasEndereco(e).forEach(function(x){le.push(x);});
+  le.forEach(function(x){doc.text(x,xe,ye,{align:'right'});ye+=4.1;});
+  y=Math.max(10+lh,ye)+4;
+  doc.setFillColor(TEAL[0],TEAL[1],TEAL[2]);doc.rect(M,y,W-2*M,1.2,'F');y+=10;
+  // título e número
+  doc.setFont('helvetica','bold');doc.setFontSize(22);cor(ESC);doc.text('ORÇAMENTO',M,y+2);
+  var bx=W-M-74;doc.setFillColor(CL[0],CL[1],CL[2]);doc.roundedRect(bx,y-7,74,16,2,2,'F');
+  doc.setFontSize(8);cor(SEC);doc.setFont('helvetica','normal');doc.text('Nº',bx+4,y-2);doc.text('EMISSÃO',bx+22,y-2);doc.text('VALIDADE',bx+48,y-2);
+  doc.setFont('helvetica','bold');doc.setFontSize(10.5);cor(ESC);doc.text(String(o.num).padStart(4,'0'),bx+4,y+5);doc.text(dataCurtaAno(o.data),bx+22,y+5);doc.text(o.validade?dataCurtaAno(o.validade):'—',bx+48,y+5);
+  y+=20;
+  // dados do cliente
+  var lc=[],l2=[];if(d.documento)lc.push((d.tipo==='PJ'?'CNPJ: ':'CPF: ')+d.documento);if(o.contato)lc.push('Telefone: '+fmtTel(o.contato));if(d.email)lc.push('E-mail: '+d.email);
+  var en=linhasEndereco(d);
+  var hC=15+(lc.length?5:0)+en.length*4.6;
+  doc.setDrawColor(LIN[0],LIN[1],LIN[2]);doc.setLineWidth(0.3);doc.roundedRect(M,y,W-2*M,hC,2,2,'S');
+  doc.setFont('helvetica','bold');doc.setFontSize(8);cor(TEAL);doc.text('DADOS DO CLIENTE',M+4,y+5.5);
+  doc.setFontSize(11.5);cor(ESC);doc.text(doc.splitTextToSize(o.cliente,W-2*M-8)[0],M+4,y+11);
+  var yc=y+11;doc.setFont('helvetica','normal');doc.setFontSize(9);cor(SEC);
+  if(lc.length){yc+=5;doc.text(lc.join('     '),M+4,yc);}
+  en.forEach(function(x){yc+=4.6;doc.text(x,M+4,yc);});
+  y+=hC+7;
+  // itens
+  var cx={n:M+3,d:M+11,q:M+120,u:M+148,t:W-M-3};
+  function cabItens(){doc.setFillColor(TEAL[0],TEAL[1],TEAL[2]);doc.rect(M,y,W-2*M,8,'F');doc.setFont('helvetica','bold');doc.setFontSize(8.6);doc.setTextColor(255,255,255);
+    doc.text('#',cx.n,y+5.4);doc.text('DESCRIÇÃO',cx.d,y+5.4);doc.text('QTD.',cx.q,y+5.4,{align:'right'});doc.text('VALOR UNIT.',cx.u,y+5.4,{align:'right'});doc.text('SUBTOTAL',cx.t,y+5.4,{align:'right'});y+=8;}
+  cabItens();doc.setFontSize(9.6);
   var sub=0;
   o.itens.forEach(function(i,k){
-    var desc=i.descricao+(i.variacao?' ('+i.variacao+')':''),linhas=doc.splitTextToSize(desc,98),h=Math.max(9,linhas.length*5+4);
-    if(y+h>270){doc.addPage();y=20;}
-    if(k%2===0){doc.setFillColor(245,246,248);doc.rect(M,y,W-2*M,h,'F');}
-    doc.text(linhas,cx[0]+3,y+6);doc.text(qtdTxt(i.qtd),cx[1]+16,y+6,{align:'right'});doc.text(brl(i.preco),cx[2]+24,y+6,{align:'right'});doc.text(brl(i.qtd*i.preco),W-M-3,y+6,{align:'right'});
+    var desc=i.descricao+(i.variacao?' ('+i.variacao+')':''),linhas=doc.splitTextToSize(desc,cx.q-cx.d-16),h=Math.max(8.5,linhas.length*4.6+4);
+    if(y+h>262){doc.addPage();y=18;cabItens();doc.setFontSize(9.6);}
+    if(k%2===1){doc.setFillColor(CL[0],CL[1],CL[2]);doc.rect(M,y,W-2*M,h,'F');}
+    doc.setFont('helvetica','normal');cor(SEC);doc.text(String(k+1),cx.n,y+5.6);cor(ESC);doc.text(linhas,cx.d,y+5.6);
+    doc.text(qtdTxt(i.qtd),cx.q,y+5.6,{align:'right'});doc.text(brl(i.preco),cx.u,y+5.6,{align:'right'});doc.setFont('helvetica','bold');doc.text(brl(i.qtd*i.preco),cx.t,y+5.6,{align:'right'});
     sub+=i.qtd*i.preco;y+=h;
   });
-  y+=4;doc.setDrawColor(228,231,235);doc.line(M+100,y,W-M,y);y+=6;
-  function tot(rot,val,neg){doc.setFont('helvetica','normal');doc.setTextColor(91,98,112);doc.text(rot,W-M-50,y,{align:'right'});doc.setTextColor(17,19,24);doc.text((neg?'− ':'')+brl(val),W-M-3,y,{align:'right'});y+=6;}
-  if(o.desconto||o.frete)tot('Subtotal',sub);
-  if(o.desconto)tot('Desconto',o.desconto,true);
-  if(o.frete)tot('Frete',o.frete);
-  doc.setFillColor(11,122,136);doc.rect(W-M-80,y-4,80,11,'F');doc.setFont('helvetica','bold');doc.setFontSize(12);doc.setTextColor(255,255,255);doc.text('TOTAL',W-M-50,y+3.5,{align:'right'});doc.text(brl(totalOrc(o)),W-M-3,y+3.5,{align:'right'});
-  y+=18;doc.setFontSize(10);doc.setTextColor(17,19,24);
-  if(o.prazo){doc.setFont('helvetica','bold');doc.text('Prazo de produção',M,y);doc.setFont('helvetica','normal');var lp=doc.splitTextToSize(o.prazo,W-2*M);doc.text(lp,M,y+5);y+=6+lp.length*5;}
-  if(o.obs){if(y>250){doc.addPage();y=20;}doc.setFont('helvetica','bold');doc.text('Observações',M,y);doc.setFont('helvetica','normal');var lo=doc.splitTextToSize(o.obs,W-2*M);doc.text(lo,M,y+5);y+=6+lo.length*5;}
-  doc.setFontSize(9);doc.setTextColor(91,98,112);doc.text('LP Personalizados · (19) 99650-7490',W/2,288,{align:'center'});
-  var nome='Orcamento-LP-'+String(o.num).padStart(4,'0')+'.pdf';
+  doc.setDrawColor(LIN[0],LIN[1],LIN[2]);doc.line(M,y,W-M,y);y+=7;
+  // totais
+  if(y>238){doc.addPage();y=20;}
+  var xr=W-M-3,xl=W-M-78;doc.setFontSize(9.6);
+  function tot(rot,val,neg){doc.setFont('helvetica','normal');cor(SEC);doc.text(rot,xl,y);cor(ESC);doc.text((neg?'- ':'')+brl(val),xr,y,{align:'right'});y+=5.6;}
+  tot('Subtotal',sub);if(o.desconto)tot('Desconto',o.desconto,true);if(o.frete)tot('Frete',o.frete);
+  y+=1;doc.setFillColor(TEAL[0],TEAL[1],TEAL[2]);doc.roundedRect(xl-4,y-2,W-M-xl+4,13,2,2,'F');doc.setFont('helvetica','bold');doc.setTextColor(255,255,255);doc.setFontSize(10);doc.text('VALOR TOTAL',xl,y+6.2);doc.setFontSize(14);doc.text(brl(totalOrc(o)),xr,y+6.6,{align:'right'});
+  y+=21;
+  // condições
+  function bloco(tit,txt){if(!txt)return;var lt=doc.splitTextToSize(txt,W-2*M);if(y+8+lt.length*4.6>275){doc.addPage();y=20;}doc.setFont('helvetica','bold');doc.setFontSize(8);cor(TEAL);doc.text(tit.toUpperCase(),M,y);doc.setFont('helvetica','normal');doc.setFontSize(9.6);cor(ESC);doc.text(lt,M,y+5);y+=8+lt.length*4.6;}
+  bloco('Condições de pagamento',o.condicoes);
+  bloco('Prazo de produção e entrega',o.prazo);
+  bloco('Validade da proposta',o.validade?'Este orçamento vale até '+dataLonga(o.validade)+'.':'');
+  bloco('Observações',o.obs);
+  // rodapé em todas as páginas
+  var np=doc.internal.getNumberOfPages();
+  for(var pg=1;pg<=np;pg++){doc.setPage(pg);doc.setDrawColor(LIN[0],LIN[1],LIN[2]);doc.line(M,283,W-M,283);doc.setFont('helvetica','normal');doc.setFontSize(8);cor(SEC);
+    doc.text([e.nome_fantasia,e.telefone,e.email].filter(Boolean).join(' · '),M,288);doc.text('Página '+pg+' de '+np,W-M,288,{align:'right'});}
+  return doc;
+}
+function dataCurtaAno(s){if(!s)return '';var p=String(s).slice(0,10).split('-');return p[2]+'/'+p[1]+'/'+p[0];}
+async function gerarPdfOrc(o,modo){
+  if(!window.jspdf){aviso('O gerador de PDF não carregou. Confira a internet e tente de novo.');return;}
+  var janela=null;if(modo==='ver'){try{janela=window.open('','_blank');}catch(x){}}
+  var doc=await montarPdfOrc(o),nome='Orcamento-'+String(o.num).padStart(4,'0')+'-'+(o.cliente||'cliente').normalize('NFD').replace(/[^\w]+/g,'-').replace(/^-|-$/g,'').slice(0,30)+'.pdf';
   var blob=doc.output('blob');
+  if(modo==='ver'){var u=URL.createObjectURL(blob);if(janela){janela.location.href=u;}else{var a=document.createElement('a');a.href=u;a.target='_blank';a.rel='noopener';document.body.appendChild(a);a.click();a.remove();}return;}
   try{
     var arq=new File([blob],nome,{type:'application/pdf'});
     if(navigator.canShare&&navigator.canShare({files:[arq]})&&/Android|iPhone|iPad/i.test(navigator.userAgent)){await navigator.share({files:[arq],title:nome});return;}
@@ -1149,7 +1254,25 @@ function lerFaixasForm(f){
 }
 function telaAjustes(){
   var c=db.cfg;
-  return '<div class="cab"><div><h1>Ajustes</h1><p>Taxas da Shopee, etapa da baixa do estoque e meta do mês.</p></div></div>'+
+  var e=empresa(),ex=db.cfg.empresa||{};
+  return '<div class="cab"><div><h1>Ajustes</h1><p>Dados da empresa, taxas da Shopee, baixa do estoque e meta do mês.</p></div></div>'+
+  '<form class="card" data-form="empresa" style="max-width:720px"><h2>Dados da LP Personalizados</h2><p class="dica" style="margin:0">Aparecem no cabeçalho de todos os orçamentos em PDF.</p>'+avisoAtivar('os dados da empresa')+
+    '<div class="logo-campo"><div id="emp-logo" class="logo-prev"><img src="'+esc(ex.logo_url||LOGO)+'" alt="Logotipo"></div><div style="display:flex;flex-direction:column;gap:8px"><label class="btn contorno peq" style="cursor:pointer">Trocar logotipo<input type="file" name="arquivo" accept="image/png,image/jpeg,image/webp" class="sr"></label><button type="button" class="btn contorno peq" data-acao="logo-padrao">Usar o logo padrão</button><span class="dica">PNG com fundo transparente fica melhor.</span></div></div>'+
+    '<input type="hidden" name="logo_url" value="'+esc(ex.logo_url||'')+'">'+
+    '<div class="campos">'+
+    '<div class="campo"><label for="em-nf">Nome fantasia</label><input id="em-nf" name="nome_fantasia" value="'+esc(e.nome_fantasia||'')+'"></div>'+
+    '<div class="campo"><label for="em-rs">Razão social</label><input id="em-rs" name="razao_social" value="'+esc(ex.razao_social||'')+'"></div>'+
+    '<div class="campo"><label for="em-cn">CNPJ</label><input id="em-cn" name="cnpj" inputmode="numeric" placeholder="00.000.000/0000-00" value="'+esc(ex.cnpj||'')+'"></div>'+
+    '<div class="campo"><label for="em-tel">Telefone / WhatsApp</label><input id="em-tel" name="telefone" inputmode="tel" value="'+esc(e.telefone||'')+'"></div>'+
+    '<div class="campo todo"><label for="em-em">E-mail</label><input id="em-em" name="email" type="email" inputmode="email" value="'+esc(ex.email||'')+'"></div>'+
+    camposEndereco(ex,'em')+
+    '</div>'+
+    '<h2 style="margin-top:8px">Padrões dos novos orçamentos</h2><div class="campos">'+
+    '<div class="campo"><label for="em-vd">Validade (dias)</label><input id="em-vd" name="validade_dias" type="number" min="1" step="1" value="'+esc(e.validade_dias||7)+'"></div>'+
+    '<div class="campo todo"><label for="em-cp">Condições de pagamento</label><textarea id="em-cp" name="condicoes_padrao" rows="2" placeholder="Ex.: 50% na aprovação e 50% na entrega · Pix, cartão ou dinheiro">'+esc(ex.condicoes_padrao||'')+'</textarea></div>'+
+    '<div class="campo todo"><label for="em-pz">Prazo de produção e entrega</label><input id="em-pz" name="prazo_padrao" placeholder="Ex.: 10 dias úteis após a aprovação da arte" value="'+esc(ex.prazo_padrao||'')+'"></div>'+
+    '<div class="campo todo"><label for="em-ob">Observações</label><textarea id="em-ob" name="obs_padrao" rows="2" placeholder="Ex.: Valores sujeitos a alteração após a validade.">'+esc(ex.obs_padrao||'')+'</textarea></div>'+
+    '</div><button class="btn" type="submit">Salvar dados da empresa</button></form>'+
   '<form class="card" data-form="ajustes" style="max-width:720px">'+blocoShopee(c)+
   '<h2 style="margin-top:8px">Baixa do estoque</h2><div class="campo"><label for="aj-b">Os materiais da ficha saem do estoque quando o pedido chega em</label><select id="aj-b" name="baixa">'+opcoes(STATUS.filter(function(s){return ORDEM_STATUS[s[0]]>=1;}).map(function(s){return [s[0],s[1]];}),c.statusBaixa)+'</select></div>'+
   '<h2 style="margin-top:8px">Meta de vendas</h2><div class="campo"><label for="aj-m">Meta do mês (R$)</label><input id="aj-m" name="meta" type="number" min="0" step="0.01" value="'+(c.meta||'')+'"></div>'+
@@ -1244,6 +1367,10 @@ document.addEventListener('click',function(e){
   else if(a==='orc-copiar'){o=acharOrc(b.getAttribute('data-num'));copiarTexto(textoOrc(o));
     var dg=digitosWpp(o.contato);if(dg){setTimeout(function(){modal('<h2>Mensagem copiada</h2><p style="margin:0">Quer abrir a conversa com '+esc(o.cliente)+' no WhatsApp?</p><div class="acoes"><a class="btn" href="https://wa.me/'+dg+'?text='+encodeURIComponent(textoOrc(o))+'" target="_blank" rel="noopener">'+icone('wpp')+'Abrir WhatsApp</a><button type="button" class="btn contorno" data-acao="fechar">Fechar</button></div>');},400);}}
   else if(a==='orc-pdf'){o=acharOrc(b.getAttribute('data-num'));gerarPdfOrc(o).catch(function(err){aviso(msgErro(err));});}
+  else if(a==='orc-ver'){o=acharOrc(b.getAttribute('data-num'));gerarPdfOrc(o,'ver').catch(function(err){aviso(msgErro(err));});}
+  else if(a==='orc-wpp'){o=acharOrc(b.getAttribute('data-num'));var dw=digitosWpp(o.contato);window.open((dw?'https://wa.me/'+dw:'https://wa.me/')+'?text='+encodeURIComponent(textoOrc(o)),'_blank','noopener');}
+  else if(a==='orc-email'){o=acharOrc(b.getAttribute('data-num'));location.href='mailto:'+encodeURIComponent((o.cd&&o.cd.email)||'')+'?subject='+encodeURIComponent('Orçamento nº '+String(o.num).padStart(4,'0')+' — '+empresa().nome_fantasia)+'&body='+encodeURIComponent('Olá! Segue o orçamento solicitado.\n\n'+textoOrc(o).replace(/\*/g,'')+'\n\nO PDF segue em anexo.');}
+  else if(a==='logo-padrao'){var fe=document.querySelector('[data-form="empresa"]');fe.logo_url.value='';fe.arquivo.value='';document.getElementById('emp-logo').innerHTML='<img src="'+LOGO+'" alt="Logotipo">';}
   else if(a==='orc-converter'){o=acharOrc(b.getAttribute('data-num'));
     modal('<h2>Transformar em pedido?</h2><p style="margin:0;color:var(--sec)">Cria um pedido para '+esc(o.cliente)+' com os mesmos itens, valores e quantidades ('+brl(totalOrc(o))+'). O orçamento fica como aprovado. O estoque só baixa quando o pedido chegar em “'+esc(etapaBaixaNome())+'”.</p><div class="acoes"><button type="button" class="btn" data-acao="orc-converter-ok" data-num="'+o.num+'">Criar pedido</button><button type="button" class="btn contorno" data-acao="fechar">Cancelar</button></div>');}
   else if(a==='orc-converter-ok'){o=acharOrc(b.getAttribute('data-num'));fecharModal();var np=null;
@@ -1406,6 +1533,9 @@ document.addEventListener('change',function(e){
     if(s.name==='arquivo'&&s.files&&s.files[0]){var u=URL.createObjectURL(s.files[0]);document.getElementById('pf-foto').innerHTML='<img src="'+u+'" alt="Foto do produto" style="width:100%;height:100%;object-fit:cover">';}
     atualizarFormProduto();
   }
+  if(s.name==='tipo'&&s.form&&(s.form.getAttribute('data-form')==='orcamento'||s.form.getAttribute('data-form')==='cliente'))rotulosPessoa(s.form);
+  if(s.name==='documento')s.value=fmtDoc(s.value);
+  if(s.closest&&s.closest('[data-form="empresa"]')&&s.name==='arquivo'&&s.files&&s.files[0]){document.getElementById('emp-logo').innerHTML='<img src="'+URL.createObjectURL(s.files[0])+'" alt="Logotipo">';}
   if(s.closest&&s.closest('[data-form="orcamento"]'))atualizarFormOrc(s);
   if(s.closest&&s.closest('[data-form="compra"]'))atualizarFormCompra();
   if(s.name==='pagamento'&&s.closest('[data-form="receber-compra"]')){document.getElementById('rcp-forma').style.display=s.value==='caixa'?'':'none';document.getElementById('rcp-venc').style.display=s.value==='conta'?'':'none';}
@@ -1425,7 +1555,17 @@ document.addEventListener('input',function(e){
   if(t.id==='busca-cli'){estado.buscaCli=t.value;var pc=t.selectionStart;desenhar();var nc=document.getElementById('busca-cli');if(nc){nc.focus();try{nc.setSelectionRange(pc,pc);}catch(x){}}return;}
   if(t.closest&&t.closest('[data-form="compra"]'))atualizarFormCompra();
   if(t.id==='busca-prod'){estado.buscaProd=t.value;var pos=t.selectionStart;desenhar();var nb=document.getElementById('busca-prod');if(nb){nb.focus();try{nb.setSelectionRange(pos,pos);}catch(x){}}return;}
-  if(t.id==='np-cli'||t.id==='oc-cli'){
+  if(t.name==='cep'&&soDig(t.value).length===8)buscarCep(t);
+  if(t.id==='oc-cli'){
+    var fo=t.form,nm=t.value.trim().toLowerCase(),cc=db.clientes.filter(function(x){return x.nome.toLowerCase()===nm;})[0],msgc=document.getElementById('oc-cli-msg');
+    if(cc&&fo.clienteId.value!==cc.id){fo.clienteId.value=cc.id;var dc=clienteDoCadastro(cc);
+      var rr=fo.querySelector('[name=tipo][value="'+dc.tipo+'"]');if(rr)rr.checked=true;rotulosPessoa(fo);
+      if(cc.telefone)fo.contato.value=cc.telefone;['documento','email'].concat(CAMPOS_END).forEach(function(k){if(dc[k]&&fo[k])fo[k].value=k==='cep'?fmtCep(dc[k]):dc[k];});
+      if(CAMPOS_END.some(function(k){return dc[k];}))fo.querySelector('.det-end').open=true;
+      if(msgc)msgc.textContent='Cliente do cadastro: dados preenchidos.';}
+    else if(!cc&&fo.clienteId.value){fo.clienteId.value='';if(msgc)msgc.textContent='Cliente novo: será cadastrado ao salvar.';}
+  }
+  if(t.id==='np-cli'){
     var nome=t.value.trim().toLowerCase(),tel=document.getElementById(t.id==='np-cli'?'np-tel':'oc-con');
     var c=db.clientes.filter(function(x){return x.nome.toLowerCase()===nome;})[0];
     if(c&&c.telefone&&tel&&!tel.value)tel.value=c.telefone;
@@ -1504,9 +1644,23 @@ document.addEventListener('submit',function(e){
     executar(async function(){checar(await sb.rpc('cancelar_pedido',{p_pedido:pc.id,p_devolver:f.devolver.value==='1',p_motivo:f.motivo.value.trim(),p_excluir:exc,p_devolucao:f.devolucao?num(f.devolucao.value):0,p_forma:f.forma?f.forma.value:'Pix'}));},exc?'Pedido excluído.':'Pedido cancelado.')
       .then(function(ok){if(ok){fecharModal();if(exc){estado.filtroStatus='abertos';ir('pedidos');}else desenhar();}});
   }
+  else if(t==='empresa'){
+    var emp={nome_fantasia:f.nome_fantasia.value.trim()||'LP Personalizados',razao_social:f.razao_social.value.trim(),cnpj:fmtDoc(f.cnpj.value),telefone:f.telefone.value.trim(),email:f.email.value.trim(),
+      validade_dias:Math.max(1,Math.round(num(f.validade_dias.value))||7),condicoes_padrao:f.condicoes_padrao.value.trim(),prazo_padrao:f.prazo_padrao.value.trim(),obs_padrao:f.obs_padrao.value.trim(),logo_url:f.logo_url.value||''};
+    Object.assign(emp,lerEndereco(f));var arqL=f.arquivo.files&&f.arquivo.files[0];
+    executar(async function(){
+      if(arqL){var bl=await reduzirImagem(arqL,'image/png'),cl='empresa/logo-'+Date.now()+'.png';checar(await sb.storage.from('produtos').upload(cl,bl,{contentType:'image/png',upsert:false}));emp.logo_url=sb.storage.from('produtos').getPublicUrl(cl).data.publicUrl;}
+      var re=await sb.from('configuracoes').update({empresa:emp}).eq('id',1);
+      if(re.error&&/empresa|column/i.test(re.error.message||''))throw new Error('Falta ativar os dados da empresa: rode o arquivo 12_orcamento_profissional.sql no Supabase.');checar(re);
+    },'Dados da empresa salvos.').then(fim);
+  }
   else if(t==='cliente'){
     var idcl=f.getAttribute('data-id');
-    executar(async function(){checar(await sb.from('clientes').update({nome:f.nome.value.trim(),telefone:f.telefone.value.trim()||null,endereco:f.endereco.value.trim()||null,data_especial:f.data_especial.value||null,observacoes:f.observacoes.value.trim()||null}).eq('id',idcl));},'Cliente atualizado.').then(function(ok){if(ok)desenhar();});
+    var endc=lerEndereco(f),basec={nome:f.nome.value.trim(),telefone:f.telefone.value.trim()||null,data_especial:f.data_especial.value||null,observacoes:f.observacoes.value.trim()||null};
+    var novosc=Object.assign({tipo_pessoa:(f.querySelector('[name=tipo]:checked')||{}).value||'PF',documento:fmtDoc(f.documento.value)||null,email:f.email.value.trim()||null},basec);CAMPOS_END.forEach(function(k){novosc[k]=endc[k]||null;});
+    executar(async function(){var rc=await sb.from('clientes').update(novosc).eq('id',idcl);
+      if(rc.error&&/column|documento|tipo_pessoa/i.test(rc.error.message||'')){basec.endereco=linhasEndereco(endc).join(' — ')||null;checar(await sb.from('clientes').update(basec).eq('id',idcl));aviso('Salvo o básico. Para guardar CPF/CNPJ, e-mail e endereço completo, rode o arquivo 12_orcamento_profissional.sql no Supabase.');}
+      else checar(rc);},'Cliente atualizado.').then(function(ok){if(ok)desenhar();});
   }
   else if(t==='novo-cliente'){
     var novoCli=null;
@@ -1701,9 +1855,12 @@ function telaCliente(c){
   '<section class="card"><h2>Pedidos</h2><div class="lista">'+(ps.length?ps.map(function(p){return '<a class="item" href="#pedido-'+p.num+'"><div class="info"><b>'+numPedido(p.num)+' · '+dataCurta(p.criado)+'</b><span>'+esc(resumoItens(p))+'</span></div><div class="dir">'+chipStatus(p.status)+'<b style="font-size:13.5px">'+brl(totalPedido(p))+'</b></div></a>';}).join(''):'<div class="vazio">Nenhum pedido.</div>')+'</div></section>'+
   (os.length?'<section class="card"><h2>Orçamentos</h2><div class="lista">'+os.map(function(o){return '<a class="item" href="#orcamento-'+o.num+'"><div class="info"><b>'+numPedido(o.num)+' · '+dataCurta(o.data)+'</b><span>'+esc(o.itens.map(function(i){return i.descricao;}).join(', '))+'</span></div><div class="dir">'+chipOrc(o)+'<b style="font-size:13.5px">'+brl(totalOrc(o))+'</b></div></a>';}).join('')+'</div></section>':'')+
   '</div><form class="card estreita" data-form="cliente" data-id="'+c.id+'"><h2>Dados</h2>'+
-    '<div class="campo"><label for="cl-n">Nome</label><input id="cl-n" name="nome" required value="'+esc(c.nome)+'"></div>'+
-    '<div class="campo"><label for="cl-t">WhatsApp</label><input id="cl-t" name="telefone" inputmode="tel" value="'+esc(c.telefone||'')+'"></div>'+
-    '<div class="campo"><label for="cl-e">Endereço</label><textarea id="cl-e" name="endereco">'+esc(c.endereco||'')+'</textarea></div>'+
+    (function(){var dc=clienteDoCadastro(c),pjc=dc.tipo==='PJ';return '<div class="seg" role="radiogroup" aria-label="Tipo de cliente"><label><input type="radio" name="tipo" value="PF"'+(pjc?'':' checked')+'><span>Pessoa física</span></label><label><input type="radio" name="tipo" value="PJ"'+(pjc?' checked':'')+'><span>Empresa</span></label></div>'+
+    '<div class="campo"><label for="cl-n" data-rot="nome">'+(pjc?'Razão social':'Nome completo')+'</label><input id="cl-n" name="nome" required value="'+esc(c.nome)+'"></div>'+
+    '<div class="campo"><label for="cl-doc" data-rot="doc">'+(pjc?'CNPJ (opcional)':'CPF (opcional)')+'</label><input id="cl-doc" name="documento" inputmode="numeric" value="'+esc(dc.documento)+'"></div>'+
+    '<div class="campo"><label for="cl-t">Telefone / WhatsApp</label><input id="cl-t" name="telefone" inputmode="tel" value="'+esc(c.telefone||'')+'"></div>'+
+    '<div class="campo"><label for="cl-em">E-mail</label><input id="cl-em" name="email" type="email" inputmode="email" value="'+esc(dc.email)+'"></div>'+
+    '<details class="det-end"'+(CAMPOS_END.some(function(k){return dc[k];})?' open':'')+'><summary>Endereço</summary><div class="campos" style="margin-top:10px">'+camposEndereco(dc,'cl')+'</div></details>';})()+
     '<div class="campo"><label for="cl-d">Data especial (aniversário, casamento…)</label><input id="cl-d" name="data_especial" type="date" value="'+esc(c.data_especial||'')+'"></div>'+
     '<div class="campo"><label for="cl-o">Observações</label><textarea id="cl-o" name="observacoes">'+esc(c.observacoes||'')+'</textarea></div>'+
     '<button class="btn" type="submit">Salvar</button></form></div>';
