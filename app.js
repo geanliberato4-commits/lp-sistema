@@ -818,6 +818,14 @@ function fmtTel(v){var d=soDig(v);if(d.length===13&&d.slice(0,2)==='55')d=d.slic
 function fmtCep(v){var d=soDig(v);return d.length===8?d.slice(0,5)+'-'+d.slice(5):String(v||'').trim();}
 function linhasEndereco(d){d=d||{};var l1=[d.rua,d.numero].filter(Boolean).join(', ')+(d.complemento?(d.rua||d.numero?' · ':'')+d.complemento:''),l2=[d.bairro,[d.cidade,d.uf].filter(Boolean).join('/')].filter(Boolean).join(' · ')+(d.cep?(d.bairro||d.cidade?' · ':'')+'CEP '+fmtCep(d.cep):'');return [l1,l2].filter(function(x){return x&&x.trim();});}
 function clienteDoCadastro(c){var d={tipo:c.tipo_pessoa||'PF',documento:c.documento||'',email:c.email||''};CAMPOS_END.forEach(function(k){d[k]=c[k]||'';});if(!d.rua&&c.endereco)d.rua=c.endereco;return d;}
+function clienteDoOrc(o){
+  var c=null;if(o.clienteId)c=db.clientes.filter(function(x){return x.id===o.clienteId;})[0]||null;
+  if(!c){var n=(o.cliente||'').trim().toLowerCase();c=db.clientes.filter(function(x){return x.nome.trim().toLowerCase()===n;})[0]||null;}
+  var d=c?clienteDoCadastro(c):{tipo:'PF'},x=o.cd||{};
+  Object.keys(x).forEach(function(k){if(x[k])d[k]=x[k];});
+  d.telefone=o.contato||(c&&c.telefone)||'';
+  return d;
+}
 function camposEndereco(d,pre){
   d=d||{};var k=pre||'oc';
   return '<div class="campo"><label for="'+k+'-cep">CEP</label><input id="'+k+'-cep" name="cep" inputmode="numeric" autocomplete="postal-code" maxlength="9" placeholder="00000-000" value="'+esc(fmtCep(d.cep))+'"><small class="dica" data-cep-msg></small></div>'+
@@ -850,7 +858,7 @@ function avisoAtivar(o_que){return db.cfg.temEmpresa?'':'<div class="aviso-demo"
 function telaFormOrc(o,dup){
   var ed=!!o&&!dup,e=empresa();
   var base=o||{cliente:'',contato:'',data:hoje(),validade:maisDias(num(e.validade_dias)||7),prazo:e.prazo_padrao||'',condicoes:e.condicoes_padrao||'',canal:'WhatsApp',status:'elaboracao',desconto:0,frete:0,obs:e.obs_padrao||'',itens:[null],cd:{tipo:'PF'},clienteId:null};
-  var cd=base.cd||{},pj=cd.tipo==='PJ',temEnd=CAMPOS_END.some(function(k){return cd[k];});
+  var cd=o?clienteDoOrc(o):(base.cd||{});if(o&&!base.contato&&cd.telefone)base=Object.assign({},base,{contato:cd.telefone});var pj=cd.tipo==='PJ',temEnd=CAMPOS_END.some(function(k){return cd[k];});
   var dataO=dup||!o?hoje():base.data,val=dup?maisDias(num(e.validade_dias)||7):(base.validade||'');
   return '<div class="cab"><div><h1>'+(ed?'Editar orçamento '+numPedido(o.num):dup?'Duplicar orçamento '+numPedido(o.num):'Novo orçamento')+'</h1><p>'+(ed?'':'O número é gerado ao salvar.')+'</p></div>'+(o?'<a class="btn contorno" href="#orcamento-'+o.num+'">Voltar</a>':'')+'</div>'+
   (ed&&o.pedidoId?'<div class="aviso-demo">Este orçamento já virou pedido. Mudanças aqui não alteram o pedido.</div>':'')+avisoAtivar('os dados completos do cliente e as condições de pagamento')+
@@ -940,8 +948,8 @@ function telaOrcamento(o){
   '<div class="acoes"><a class="btn contorno peq" href="#editar-orcamento-'+o.num+'">Editar</a><button type="button" class="btn contorno peq" data-acao="orc-copiar" data-num="'+o.num+'">'+icone('copiar')+'Copiar texto</button>'+
     (ped?'<a class="btn contorno peq" href="#pedido-'+ped.num+'">Ver pedido '+numPedido(ped.num)+'</a>':'<button type="button" class="btn contorno peq" data-acao="orc-converter" data-num="'+o.num+'">Transformar em pedido</button>')+'</div></section>'+
   '<div class="dupla"><div class="larga" style="display:flex;flex-direction:column;gap:14px">'+
-  '<section class="card"><span class="rotulo-sec">Cliente'+(o.cd.tipo==='PJ'?' · empresa':'')+'</span><h2>'+esc(o.cliente)+'</h2>'+
-    (function(){var d=o.cd||{},l=[];if(d.documento)l.push((d.tipo==='PJ'?'CNPJ ':'CPF ')+esc(d.documento));if(o.contato)l.push(esc(fmtTel(o.contato)));if(d.email)l.push(esc(d.email));var en=linhasEndereco(d);return (l.length?'<p style="margin:0;color:var(--sec);font-size:14px">'+l.join(' · ')+'</p>':'')+(en.length?'<p style="margin:0;color:var(--sec);font-size:14px">'+en.map(esc).join('<br>')+'</p>':'');})()+
+  '<section class="card"><span class="rotulo-sec">Cliente'+(clienteDoOrc(o).tipo==='PJ'?' · empresa':'')+'</span><h2>'+esc(o.cliente)+'</h2>'+
+    (function(){var d=clienteDoOrc(o),l=[];if(d.documento)l.push((d.tipo==='PJ'?'CNPJ ':'CPF ')+esc(d.documento));if(d.telefone)l.push(esc(fmtTel(d.telefone)));if(d.email)l.push(esc(d.email));var en=linhasEndereco(d);return (l.length?'<p style="margin:0;color:var(--sec);font-size:14px">'+l.join(' · ')+'</p>':'')+(en.length?'<p style="margin:0;color:var(--sec);font-size:14px">'+en.map(esc).join('<br>')+'</p>':'');})()+
     '<div class="lista">'+o.itens.map(function(i){return '<div class="item"><div class="info"><b>'+esc(i.descricao)+(i.variacao?' ('+esc(i.variacao)+')':'')+'</b><span>'+qtdTxt(i.qtd)+' × '+brl(i.preco)+'</span></div><b>'+brl(i.qtd*i.preco)+'</b></div>';}).join('')+'</div>'+
     '<div class="valores"><div><span>Subtotal</span><span>'+brl(sub)+'</span></div>'+(o.desconto?'<div><span>Desconto</span><span>− '+brl(o.desconto)+'</span></div>':'')+(o.frete?'<div><span>Frete</span><span>'+brl(o.frete)+'</span></div>':'')+'<div class="total"><span>Total</span><span>'+brl(total)+'</span></div></div>'+
     (o.condicoes?'<p style="margin:0;font-size:14px;white-space:pre-line"><b>Pagamento:</b> '+esc(o.condicoes)+'</p>':'')+(o.prazo?'<p style="margin:0;font-size:14px"><b>Prazo:</b> '+esc(o.prazo)+'</p>':'')+(o.obs?'<p style="margin:0;font-size:14px;white-space:pre-line"><b>Observações:</b> '+esc(o.obs)+'</p>':'')+
@@ -1004,16 +1012,24 @@ async function montarPdfOrc(o){
   doc.setFontSize(8);cor(SEC);doc.setFont('helvetica','normal');doc.text('Nº',bx+4,y-2);doc.text('EMISSÃO',bx+22,y-2);doc.text('VALIDADE',bx+48,y-2);
   doc.setFont('helvetica','bold');doc.setFontSize(10.5);cor(ESC);doc.text(String(o.num).padStart(4,'0'),bx+4,y+5);doc.text(dataCurtaAno(o.data),bx+22,y+5);doc.text(o.validade?dataCurtaAno(o.validade):'—',bx+48,y+5);
   y+=20;
-  // dados do cliente
-  var lc=[],l2=[];if(d.documento)lc.push((d.tipo==='PJ'?'CNPJ: ':'CPF: ')+d.documento);if(o.contato)lc.push('Telefone: '+fmtTel(o.contato));if(d.email)lc.push('E-mail: '+d.email);
-  var en=linhasEndereco(d);
-  var hC=15+(lc.length?5:0)+en.length*4.6;
+  // dados do cliente (cadastro + orçamento)
+  d=clienteDoOrc(o);
+  var pjD=d.tipo==='PJ',en=linhasEndereco(d),campos=[];
+  campos.push([pjD?'RAZÃO SOCIAL':'NOME',o.cliente]);
+  if(d.documento)campos.push([pjD?'CNPJ':'CPF',d.documento]);
+  if(d.telefone)campos.push(['TELEFONE / WHATSAPP',fmtTel(d.telefone)]);
+  if(d.email)campos.push(['E-MAIL',d.email]);
+  var colW=(W-2*M-8)/2,linhasC=[];for(var ci=1;ci<campos.length;ci+=2)linhasC.push([campos[ci],campos[ci+1]]);
+  var hC=8+10+linhasC.length*10+(en.length?6+en.length*4.4:0)+3;
   doc.setDrawColor(LIN[0],LIN[1],LIN[2]);doc.setLineWidth(0.3);doc.roundedRect(M,y,W-2*M,hC,2,2,'S');
-  doc.setFont('helvetica','bold');doc.setFontSize(8);cor(TEAL);doc.text('DADOS DO CLIENTE',M+4,y+5.5);
-  doc.setFontSize(11.5);cor(ESC);doc.text(doc.splitTextToSize(o.cliente,W-2*M-8)[0],M+4,y+11);
-  var yc=y+11;doc.setFont('helvetica','normal');doc.setFontSize(9);cor(SEC);
-  if(lc.length){yc+=5;doc.text(lc.join('     '),M+4,yc);}
-  en.forEach(function(x){yc+=4.6;doc.text(x,M+4,yc);});
+  doc.setFillColor(TEAL[0],TEAL[1],TEAL[2]);doc.roundedRect(M,y,W-2*M,7,2,2,'F');doc.rect(M,y+4,W-2*M,3,'F');
+  doc.setFont('helvetica','bold');doc.setFontSize(8.4);doc.setTextColor(255,255,255);doc.text('DADOS DO CLIENTE',M+4,y+4.9);
+  if(pjD){doc.text('PESSOA JURÍDICA',W-M-4,y+4.9,{align:'right'});}else{doc.text('PESSOA FÍSICA',W-M-4,y+4.9,{align:'right'});}
+  var yc=y+12;
+  function campo(lbl,val,x,w){doc.setFont('helvetica','bold');doc.setFontSize(7);cor(SEC);doc.text(lbl,x,yc);doc.setFont('helvetica','normal');doc.setFontSize(10);cor(ESC);doc.text(doc.splitTextToSize(String(val||''),w)[0]||'',x,yc+4.6);}
+  doc.setFont('helvetica','bold');doc.setFontSize(7);cor(SEC);doc.text(campos[0][0],M+4,yc);doc.setFontSize(12);cor(ESC);doc.text(doc.splitTextToSize(o.cliente,W-2*M-8)[0],M+4,yc+5.2);yc+=10;
+  linhasC.forEach(function(l){campo(l[0][0],l[0][1],M+4,colW-4);if(l[1])campo(l[1][0],l[1][1],M+4+colW+4,colW-4);yc+=10;});
+  if(en.length){doc.setFont('helvetica','bold');doc.setFontSize(7);cor(SEC);doc.text('ENDEREÇO',M+4,yc);doc.setFont('helvetica','normal');doc.setFontSize(10);cor(ESC);en.forEach(function(x,k){doc.text(x,M+4,yc+4.6+k*4.4);});}
   y+=hC+7;
   // itens
   var cx={n:M+3,d:M+11,q:M+120,u:M+148,t:W-M-3};
@@ -1376,8 +1392,8 @@ document.addEventListener('click',function(e){
     var dg=digitosWpp(o.contato);if(dg){setTimeout(function(){modal('<h2>Mensagem copiada</h2><p style="margin:0">Quer abrir a conversa com '+esc(o.cliente)+' no WhatsApp?</p><div class="acoes"><a class="btn" href="https://wa.me/'+dg+'?text='+encodeURIComponent(textoOrc(o))+'" target="_blank" rel="noopener">'+icone('wpp')+'Abrir WhatsApp</a><button type="button" class="btn contorno" data-acao="fechar">Fechar</button></div>');},400);}}
   else if(a==='orc-pdf'){o=acharOrc(b.getAttribute('data-num'));gerarPdfOrc(o).catch(function(err){aviso(msgErro(err));});}
   else if(a==='orc-ver'){o=acharOrc(b.getAttribute('data-num'));gerarPdfOrc(o,'ver').catch(function(err){aviso(msgErro(err));});}
-  else if(a==='orc-wpp'){o=acharOrc(b.getAttribute('data-num'));var dw=digitosWpp(o.contato);window.open((dw?'https://wa.me/'+dw:'https://wa.me/')+'?text='+encodeURIComponent(textoOrc(o)),'_blank','noopener');}
-  else if(a==='orc-email'){o=acharOrc(b.getAttribute('data-num'));location.href='mailto:'+encodeURIComponent((o.cd&&o.cd.email)||'')+'?subject='+encodeURIComponent('Orçamento nº '+String(o.num).padStart(4,'0')+' — '+empresa().nome_fantasia)+'&body='+encodeURIComponent('Olá! Segue o orçamento solicitado.\n\n'+textoOrc(o).replace(/\*/g,'')+'\n\nO PDF segue em anexo.');}
+  else if(a==='orc-wpp'){o=acharOrc(b.getAttribute('data-num'));var dw=digitosWpp(clienteDoOrc(o).telefone);window.open((dw?'https://wa.me/'+dw:'https://wa.me/')+'?text='+encodeURIComponent(textoOrc(o)),'_blank','noopener');}
+  else if(a==='orc-email'){o=acharOrc(b.getAttribute('data-num'));location.href='mailto:'+encodeURIComponent(clienteDoOrc(o).email||'')+'?subject='+encodeURIComponent('Orçamento nº '+String(o.num).padStart(4,'0')+' — '+empresa().nome_fantasia)+'&body='+encodeURIComponent('Olá! Segue o orçamento solicitado.\n\n'+textoOrc(o).replace(/\*/g,'')+'\n\nO PDF segue em anexo.');}
   else if(a==='logo-padrao'){var fe=document.querySelector('[data-form="empresa"]');fe.logo_url.value='';fe.arquivo.value='';document.getElementById('emp-logo').innerHTML='<img src="'+LOGO+'" alt="Logotipo">';}
   else if(a==='orc-converter'){o=acharOrc(b.getAttribute('data-num'));
     modal('<h2>Transformar em pedido?</h2><p style="margin:0;color:var(--sec)">Cria um pedido para '+esc(o.cliente)+' com os mesmos itens, valores e quantidades ('+brl(totalOrc(o))+'). O orçamento fica como aprovado. O estoque só baixa quando o pedido chegar em “'+esc(etapaBaixaNome())+'”.</p><div class="acoes"><button type="button" class="btn" data-acao="orc-converter-ok" data-num="'+o.num+'">Criar pedido</button><button type="button" class="btn contorno" data-acao="fechar">Cancelar</button></div>');}
