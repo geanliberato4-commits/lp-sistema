@@ -260,6 +260,7 @@ function desenhar(){
   else if(r==='relatorios'){titulo='Relatórios';corpo=telaRelatorios();sec='relatorios';}
   else if(r==='estoque'){titulo='Estoque';corpo=telaEstoque();sec='estoque';}
   else if(r==='ajustes'){titulo='Ajustes';corpo=telaAjustes();sec='ajustes';}
+  else if(r==='empresa'){titulo='Minha empresa';corpo=telaEmpresa();sec='ajustes';}
   else {corpo=telaPainel();}
   raiz.innerHTML=casca(titulo,sec,corpo);
   if(r==='pedidos')desenharListaPedidos();
@@ -928,6 +929,8 @@ function telaOrcamento(o){
   var total=totalOrc(o),tx=taxasCanal(o.canal,o.itens.map(function(i){return {preco:i.preco,qtd:i.qtd};})),lucro=total-custoT-tx.total-o.frete,ped=o.pedidoId?acharPedidoId(o.pedidoId):null;
   var nec=necessidades(o.itens.map(function(i){var pr=i.produtoId?acharProduto(i.produtoId):null;return {qtd:i.qtd,insumos:pr?pr.insumos.map(function(x){return {material_id:x.materialId,quantidade:x.qtd};}):i.insumos};}));
   return '<div class="cab"><div style="display:flex;align-items:center;gap:10px"><a href="#orcamentos" class="btn contorno peq" aria-label="Voltar para orçamentos">'+icone('voltar')+'</a><div><h1>Orçamento '+numPedido(o.num)+'</h1><p>'+dataLonga(o.data)+(o.validade?' · válido até '+dataLonga(o.validade):'')+' · '+esc(o.canal)+'</p></div></div><div class="acoes">'+chipOrc(o)+'</div></div>'+
+  (db.cfg.temEmpresa?'':'<div class="aviso-demo" style="background:var(--ouro-cl);color:var(--ouro-esc)">O banco ainda não guarda CPF/CNPJ, e-mail e endereço do cliente nem os dados da empresa. Por isso eles não aparecem no PDF. Falta rodar o arquivo <b>12_orcamento_profissional.sql</b> no Supabase.</div>')+
+  (db.cfg.temEmpresa&&!(db.cfg.empresa||{}).cnpj&&!(db.cfg.empresa||{}).razao_social?'<a class="aviso-demo" href="#empresa" style="display:block;text-decoration:none">Os dados da LP (CNPJ, e-mail, endereço) ainda não foram preenchidos. <b>Toque aqui para preencher</b>: eles entram no cabeçalho do PDF.</a>':'')+
   '<section class="card emitir"><h2>Enviar para o cliente</h2><div class="emitir-grade">'+
     '<button type="button" class="btn ouro" data-acao="orc-ver" data-num="'+o.num+'">'+icone('pdf')+'Ver PDF</button>'+
     '<button type="button" class="btn" data-acao="orc-pdf" data-num="'+o.num+'">'+icone('pdf')+'Salvar / enviar PDF</button>'+
@@ -1252,11 +1255,10 @@ function lerFaixasForm(f){
   var n=+f.nfaixas.value,fs=[];for(var i=0;i<n;i++){var a=f['ate'+i];fs.push({ate:a?num(a.value):null,pct:num(f['pct'+i].value),fixo:num(f['fixo'+i].value)});}
   return {faixas:fs,adicional:num(f.adicional.value),outrasPct:num(f.outras.value)};
 }
-function telaAjustes(){
-  var c=db.cfg;
+function telaEmpresa(){
   var e=empresa(),ex=db.cfg.empresa||{};
-  return '<div class="cab"><div><h1>Ajustes</h1><p>Dados da empresa, taxas da Shopee, baixa do estoque e meta do mês.</p></div></div>'+
-  '<form class="card" data-form="empresa" style="max-width:720px"><h2>Dados da LP Personalizados</h2><p class="dica" style="margin:0">Aparecem no cabeçalho de todos os orçamentos em PDF.</p>'+avisoAtivar('os dados da empresa')+
+  return '<div class="cab"><div><h1>Minha empresa</h1><p>Estes dados aparecem no cabeçalho de todos os orçamentos em PDF.</p></div></div>'+
+  '<form class="card" data-form="empresa" style="max-width:720px"><h2>Dados da LP Personalizados</h2>'+avisoAtivar('os dados da empresa')+
     '<div class="logo-campo"><div id="emp-logo" class="logo-prev"><img src="'+esc(ex.logo_url||LOGO)+'" alt="Logotipo"></div><div style="display:flex;flex-direction:column;gap:8px"><label class="btn contorno peq" style="cursor:pointer">Trocar logotipo<input type="file" name="arquivo" accept="image/png,image/jpeg,image/webp" class="sr"></label><button type="button" class="btn contorno peq" data-acao="logo-padrao">Usar o logo padrão</button><span class="dica">PNG com fundo transparente fica melhor.</span></div></div>'+
     '<input type="hidden" name="logo_url" value="'+esc(ex.logo_url||'')+'">'+
     '<div class="campos">'+
@@ -1272,7 +1274,13 @@ function telaAjustes(){
     '<div class="campo todo"><label for="em-cp">Condições de pagamento</label><textarea id="em-cp" name="condicoes_padrao" rows="2" placeholder="Ex.: 50% na aprovação e 50% na entrega · Pix, cartão ou dinheiro">'+esc(ex.condicoes_padrao||'')+'</textarea></div>'+
     '<div class="campo todo"><label for="em-pz">Prazo de produção e entrega</label><input id="em-pz" name="prazo_padrao" placeholder="Ex.: 10 dias úteis após a aprovação da arte" value="'+esc(ex.prazo_padrao||'')+'"></div>'+
     '<div class="campo todo"><label for="em-ob">Observações</label><textarea id="em-ob" name="obs_padrao" rows="2" placeholder="Ex.: Valores sujeitos a alteração após a validade.">'+esc(ex.obs_padrao||'')+'</textarea></div>'+
-    '</div><button class="btn" type="submit">Salvar dados da empresa</button></form>'+
+    '</div><button class="btn" type="submit">Salvar dados da empresa</button></form>';
+}
+function telaAjustes(){
+  var c=db.cfg;
+  var e=empresa(),ex=db.cfg.empresa||{};
+  return '<div class="cab"><div><h1>Ajustes</h1><p>Dados da empresa, taxas da Shopee, baixa do estoque e meta do mês.</p></div></div>'+
+  '<a class="card link-card" href="#empresa" style="max-width:720px"><span class="menu-ic" style="background:#0B7A88">'+icone('orc')+'</span><span><b>Dados da LP Personalizados</b><small>Nome, CNPJ, contato, endereço e logo que aparecem no orçamento</small></span><span aria-hidden="true">›</span></a>'+
   '<form class="card" data-form="ajustes" style="max-width:720px">'+blocoShopee(c)+
   '<h2 style="margin-top:8px">Baixa do estoque</h2><div class="campo"><label for="aj-b">Os materiais da ficha saem do estoque quando o pedido chega em</label><select id="aj-b" name="baixa">'+opcoes(STATUS.filter(function(s){return ORDEM_STATUS[s[0]]>=1;}).map(function(s){return [s[0],s[1]];}),c.statusBaixa)+'</select></div>'+
   '<h2 style="margin-top:8px">Meta de vendas</h2><div class="campo"><label for="aj-m">Meta do mês (R$)</label><input id="aj-m" name="meta" type="number" min="0" step="0.01" value="'+(c.meta||'')+'"></div>'+
@@ -1767,6 +1775,7 @@ var MENU=[
     {r:'relatorios',n:'Relatórios',ic:'relatorios',cor:'#4338CA',sub:function(){return 'PDF e Excel';}}
   ]},
   {grupo:'Sistema',itens:[
+    {r:'empresa',n:'Minha empresa',ic:'orc',cor:'#0B7A88',sub:function(){var x=db.cfg.empresa||{};return x.cnpj||x.razao_social?'Dados do orçamento':'Preencher dados';}},
     {r:'ajustes',n:'Ajustes',ic:'ajustes',cor:'#3A3F4A',sub:function(){return 'Taxas, senha e cópia';}}
   ]}
 ];
